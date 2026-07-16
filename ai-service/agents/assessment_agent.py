@@ -1,0 +1,93 @@
+"""Assessment agent: Gemini triage with deterministic rule fallback."""
+import logging
+from typing import Any, Dict, Optional
+
+from pydantic import BaseModel, ValidationError, field_validator
+
+from prompts.assessment_prompt import build_assessment_prompt
+from tools.gemini_client import generate_json
+
+logger = logging.getLogger(__name__)
+
+ALLOWED_SEVERITIES = {"LOW", "MEDIUM", "HIGH", "CRITICAL"}
+
+
+class AssessmentResult(BaseModel):
+    severity: str
+    emergency_category: str
+    required_resources: list[str] = []
+
+    @field_validator("severity")
+    @classmethod
+    def _sev(cls, v: str) -> str:
+        v = v.upper().strip()
+        if v not in ALLOWED_SEVERITIES:
+            raise ValueError(f"invalid severity {v}")
+        return v
+
+
+CRITICAL_KEYWORDS = [
+    "unconscious", "not breathing", "no pulse", "cardiac arrest", "severe bleeding",
+    "anaphyla", "choking", "seizure", "stroke", "unresponsive",
+]
+HIGH_KEYWORDS = [
+    "chest pain", "difficulty breathing", "shortness of breath", "heart",
+    "head injury", "broken", "fracture", "burn", "overdose", "poison",
+    "high fever", "bleeding", "accident", "crash", "fell", "fall",
+]
+MEDIUM_KEYWORDS = [
+    "fever", "vomit", "dehydra", "pain", "dizzy", "faint", "allergic", "cut", "sprain",
+]
+
+
+def rule_based_assessment(symptoms: str, age: int, existing_conditions: Optional[str]) -> AssessmentResult:
+    text = f"{symptoms} {existing_conditions or ''}".lower()
+
+    if any(k in text for k in CRITICAL_KEYWORDS):
+        severity = "CRITICAL"
+    elif any(k in text for k in HIGH_KEYWORDS):
+        severity = "HIGH"
+    elif any(k in text for k in MEDIUM_KEYWORDS):
+        severity = "MEDIUM"
+    else:
+        severity = "LOW"
+
+    # Age / comorbidity escalation
+    order = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+    if (age >= 65 or age <= 5 or existing_conditions) and severity != "CRITICAL":
+        severity = order[min(order.index(severity) + 1, 3)]
+
+    if "chest" in text or "heart" in text or "cardiac" in text:
+        category = "Possible cardiac emergency"
+        resources = ["icu_bed", "cardiac", "defibrillator"]
+    elif "stroke" in text or "slurred" in text:
+        category = "Possible stroke"
+        resources = ["icu_bed", "stroke"]
+    elif "breath" in text or "choking" in text:
+        category = "Respiratory emergency"
+        resources = ["icu_bed", "ventilator", "oxygen"]
+    elif "accident" in text or "crash" in text or "fracture" in text or "bleeding" in text:
+        category = "Trauma / injury"
+        resources = ["general_bed", "trauma"]
+    elif "burn" in text:
+        category = "Burn injury"
+        resources = ["general_bed", "burn"]
+    else:
+        category = "General medical emergency"
+        resources = ["general_bed"]
+
+    if severity in ("HIGH", "CRITICAL") and "icu_bed" not in resources:
+        resources.insert(0, "icu_bed")
+    return AssessmentResult(severity=severity, emergency_category=category, required_resources=resources)
+
+
+async def assess_patient(symptoms: str, age: int, existing_conditions: Optional[str]) -> Dict[str, Any]:
+    raw = await generate_json(build_assessment_prompt(symptoms, age, existing_conditions))
+    if raw is not None:
+        try:
+            result = AssessmentResult.model_validate(raw)
+            return {**result.model_dump(), "source": "gemini"}
+        except ValidationError as exc:
+            logger.warning("Gemini JSON failed validation, using fallback: %s", exc)
+    result = rule_based_assessment(symptoms, age, existing_conditions)
+    return {**result.model_dump(), "source": "fallback_rules"}

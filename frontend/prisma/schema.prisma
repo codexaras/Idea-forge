@@ -1,0 +1,106 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Severity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+
+enum EmergencyStatus {
+  RECEIVED
+  ASSESSING
+  MATCHING_RESOURCES
+  DISPATCHED
+  EN_ROUTE_TO_PATIENT
+  PATIENT_PICKED_UP
+  EN_ROUTE_TO_HOSPITAL
+  COMPLETED
+  FAILED
+}
+
+enum AmbulanceStatus {
+  AVAILABLE
+  ASSIGNED
+  OFFLINE
+}
+
+model Hospital {
+  id         String            @id @default(cuid())
+  name       String
+  address    String
+  latitude   Float
+  longitude  Float
+  resources  HospitalResource?
+  dispatches Dispatch[]
+  createdAt  DateTime          @default(now())
+  updatedAt  DateTime          @updatedAt
+}
+
+model HospitalResource {
+  id                   String   @id @default(cuid())
+  hospitalId           String   @unique
+  generalBedsAvailable Int      @default(0)
+  icuBedsAvailable     Int      @default(0)
+  ventilatorsAvailable Int      @default(0)
+  emergencyDoctors     Int      @default(0)
+  specializations      String[]
+  hospital             Hospital @relation(fields: [hospitalId], references: [id], onDelete: Cascade)
+  updatedAt            DateTime @updatedAt
+}
+
+model Ambulance {
+  id         String          @id @default(cuid())
+  vehicleNo  String          @unique
+  status     AmbulanceStatus @default(AVAILABLE)
+  latitude   Float
+  longitude  Float
+  equipment  String[]
+  dispatches Dispatch[]
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+}
+
+model EmergencyRequest {
+  id                 String          @id @default(cuid())
+  patientName        String
+  phone              String
+  age                Int
+  symptoms           String
+  existingConditions String?
+  address            String
+  latitude           Float?
+  longitude          Float?
+  severity           Severity?
+  emergencyCategory  String?
+  status             EmergencyStatus @default(RECEIVED)
+  dispatch           Dispatch?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+}
+
+model Dispatch {
+  id                      String           @id @default(cuid())
+  emergencyRequestId      String           @unique
+  ambulanceId             String
+  hospitalId              String
+  ambulanceToPatientKm    Float
+  ambulanceToPatientMin   Float
+  patientToHospitalKm     Float
+  patientToHospitalMin    Float
+  routeToPatientGeometry  Json?
+  routeToHospitalGeometry Json?
+  status                  EmergencyStatus  @default(DISPATCHED)
+  emergencyRequest        EmergencyRequest @relation(fields: [emergencyRequestId], references: [id])
+  ambulance               Ambulance        @relation(fields: [ambulanceId], references: [id])
+  hospital                Hospital         @relation(fields: [hospitalId], references: [id])
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
+}
