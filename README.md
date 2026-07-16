@@ -1,4 +1,4 @@
-# AAIPS1 — Automated Medical Emergency Response & Ambulance Dispatch
+# PulseDispatch AI (AAIPS1) — Automated Medical Emergency Response & Ambulance Dispatch
 
 A fully autonomous AI dispatcher: assesses emergency severity (Gemini 2.5 Flash),
 matches hospitals with open beds, selects the closest available ambulance,
@@ -63,6 +63,17 @@ location, and the same autonomous dispatch flow runs — zero typing.
 - If Gemini is unavailable, the browser transcript (Chrome) is used as backup;
   worst case the call is dispatched as an unknown emergency at your GPS location.
 - Endpoint: `POST /voice-intake` (FastAPI), `POST /api/voice-emergency` (Next.js).
+
+## Screens (PulseDispatch "Critical Ops" design system)
+
+| Route | Screen |
+|---|---|
+| `/` | Landing — hero, Voice SOS mic, live GPS + nearby-hospitals map, workflow |
+| `/dispatch` | Emergency Request Intake (typed form, GPS button) |
+| `/live/[id]` | Live Operations — full-screen dark map, active incident panel, fleet status, hospital capacity |
+| `/dashboard` | Ops dashboard — stat cards, emergency request table, capacity bars, fleet, live map |
+
+Dark glassmorphic ops-center UI · Inter + Material Symbols · CARTO dark map tiles.
 
 ## Demo flow
 

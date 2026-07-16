@@ -28,6 +28,9 @@ class AmbulanceCandidate(BaseModel):
     latitude: float
     longitude: float
     equipment: List[str] = []
+    carrier: Optional[str] = None
+    driver_name: Optional[str] = None
+    driver_phone: Optional[str] = None
 
 
 class DispatchRequest(BaseModel):

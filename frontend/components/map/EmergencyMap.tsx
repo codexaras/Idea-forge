@@ -9,6 +9,16 @@ const MARKER_BASE =
 const SHADOW =
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png";
 
+function emojiIcon(emoji: string, cls: string) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="emoji-pin ${cls}">${emoji}</div>`,
+    iconSize: [40, 40],
+    iconAnchor: [20, 20],
+    popupAnchor: [0, -22],
+  });
+}
+
 function icon(color: "red" | "blue" | "green" | "grey") {
   return new L.Icon({
     iconUrl: `${MARKER_BASE}/marker-icon-2x-${color}.png`,
@@ -22,18 +32,22 @@ function icon(color: "red" | "blue" | "green" | "grey") {
 
 export interface MapProps {
   patient?: { lat: number; lon: number; label: string } | null;
-  ambulance?: { lat: number; lon: number; label: string } | null;
+  ambulance?: {
+    lat: number; lon: number; label: string;
+    status?: string; carrier?: string | null; driverName?: string | null; driverPhone?: string | null;
+  } | null;
   hospital?: { lat: number; lon: number; label: string } | null;
   routeToPatient?: [number, number][] | null; // GeoJSON [lon, lat] pairs
   routeToHospital?: [number, number][] | null;
   otherHospitals?: { lat: number; lon: number; label: string; detail?: string }[];
+  fullHeight?: boolean;
 }
 
 function toLatLng(coords?: [number, number][] | null): [number, number][] {
   return (coords ?? []).map(([lon, lat]) => [lat, lon]);
 }
 
-export default function EmergencyMap({ patient, ambulance, hospital, routeToPatient, routeToHospital, otherHospitals }: MapProps) {
+export default function EmergencyMap({ patient, ambulance, hospital, routeToPatient, routeToHospital, otherHospitals, fullHeight }: MapProps) {
   const points: [number, number][] = [];
   if (patient) points.push([patient.lat, patient.lon]);
   if (ambulance) points.push([ambulance.lat, ambulance.lon]);
@@ -44,17 +58,17 @@ export default function EmergencyMap({ patient, ambulance, hospital, routeToPati
 
   const bounds = points.length >= 2 ? L.latLngBounds(points).pad(0.2) : undefined;
   const tileUrl =
-    process.env.NEXT_PUBLIC_OSM_TILE_URL || "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+    "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
 
   return (
     <MapContainer
       center={center}
       zoom={12}
       bounds={bounds}
-      style={{ height: 420, width: "100%", borderRadius: 12 }}
+      style={{ height: fullHeight ? "100%" : 420, width: "100%", borderRadius: fullHeight ? 0 : 12 }}
       scrollWheelZoom
     >
-      <TileLayer attribution='&copy; OpenStreetMap contributors' url={tileUrl} />
+      <TileLayer attribution='&copy; OpenStreetMap &copy; CARTO' url={tileUrl} />
       {routeToPatient && (
         <Polyline positions={toLatLng(routeToPatient)} pathOptions={{ color: "#f97316", weight: 5 }} />
       )}
@@ -62,13 +76,19 @@ export default function EmergencyMap({ patient, ambulance, hospital, routeToPati
         <Polyline positions={toLatLng(routeToHospital)} pathOptions={{ color: "#3b82f6", weight: 5, dashArray: "8 8" }} />
       )}
       {patient && (
-        <Marker position={[patient.lat, patient.lon]} icon={icon("red")}>
+        <Marker position={[patient.lat, patient.lon]} icon={emojiIcon("🧑", "pin-patient")}>
           <Popup>🧑 Patient — {patient.label}</Popup>
         </Marker>
       )}
       {ambulance && (
-        <Marker position={[ambulance.lat, ambulance.lon]} icon={icon("green")}>
-          <Popup>🚑 Ambulance — {ambulance.label}</Popup>
+        <Marker position={[ambulance.lat, ambulance.lon]} icon={emojiIcon("🚑", "pin-ambulance")}>
+          <Popup>
+            🚑 <b>{ambulance.label}</b>
+            {ambulance.status ? <><br />Status: <b>{ambulance.status.replaceAll("_", " ")}</b></> : null}
+            {ambulance.carrier ? <><br />{ambulance.carrier}</> : null}
+            {ambulance.driverName ? <><br />Driver: {ambulance.driverName}</> : null}
+            {ambulance.driverPhone ? <><br />📞 <a href={`tel:${ambulance.driverPhone}`}>{ambulance.driverPhone}</a></> : null}
+          </Popup>
         </Marker>
       )}
       {(otherHospitals ?? []).map((h, i) => (
@@ -77,8 +97,8 @@ export default function EmergencyMap({ patient, ambulance, hospital, routeToPati
         </Marker>
       ))}
       {hospital && (
-        <Marker position={[hospital.lat, hospital.lon]} icon={icon("blue")}>
-          <Popup>🏥 Hospital — {hospital.label}</Popup>
+        <Marker position={[hospital.lat, hospital.lon]} icon={emojiIcon("🏥", "pin-hospital")}>
+          <Popup>🏥 Destination hospital — {hospital.label}</Popup>
         </Marker>
       )}
     </MapContainer>

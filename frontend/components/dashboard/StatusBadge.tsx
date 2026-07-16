@@ -1,22 +1,24 @@
-const COLORS: Record<string, string> = {
-  CRITICAL: "bg-red-600",
-  HIGH: "bg-orange-600",
-  MEDIUM: "bg-yellow-600",
-  LOW: "bg-green-600",
-  DISPATCHED: "bg-blue-600",
-  RECEIVED: "bg-slate-600",
-  ASSESSING: "bg-purple-600",
-  FAILED: "bg-red-800",
-  COMPLETED: "bg-green-700",
-  AVAILABLE: "bg-green-600",
-  ASSIGNED: "bg-blue-600",
-  OFFLINE: "bg-slate-600",
+const STYLES: Record<string, string> = {
+  CRITICAL: "bg-error-container/40 text-on-error-container border-error/30",
+  HIGH: "bg-tertiary-container/30 text-tertiary border-tertiary/30",
+  MEDIUM: "bg-tertiary/10 text-tertiary border-tertiary/20",
+  LOW: "bg-secondary/10 text-secondary border-secondary/20",
+  DISPATCHED: "bg-secondary/10 text-secondary border-secondary/20",
+  RECEIVED: "bg-white/5 text-on-surface-variant border-white/10",
+  ASSESSING: "bg-primary/10 text-primary border-primary/20",
+  FAILED: "bg-error-container/40 text-on-error-container border-error/30",
+  COMPLETED: "bg-secondary/10 text-secondary border-secondary/20",
+  AVAILABLE: "bg-secondary/10 text-secondary border-secondary/20",
+  ASSIGNED: "bg-tertiary/10 text-tertiary border-tertiary/20",
+  OFFLINE: "bg-white/5 text-on-surface-variant border-white/10",
 };
 
 export default function StatusBadge({ value }: { value?: string | null }) {
   if (!value) return null;
   return (
-    <span className={`inline-block rounded px-2 py-0.5 text-xs font-semibold text-white ${COLORS[value] ?? "bg-slate-600"}`}>
+    <span
+      className={`inline-block rounded-full px-3 py-0.5 text-label-md font-semibold border ${STYLES[value] ?? "bg-white/5 text-on-surface-variant border-white/10"}`}
+    >
       {value}
     </span>
   );
