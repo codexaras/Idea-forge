@@ -1,8 +1,55 @@
 import type { Config } from "tailwindcss";
 
+/** PulseDispatch AI — "Critical Ops" design tokens */
 const config: Config = {
   content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
-  theme: { extend: {} },
+  theme: {
+    extend: {
+      colors: {
+        base: "#020617",
+        surface: "#031427",
+        "surface-dim": "#031427",
+        "surface-bright": "#2a3a4f",
+        "surface-container-lowest": "#000f21",
+        "surface-container-low": "#0b1c30",
+        "surface-container": "#102034",
+        "surface-container-high": "#1b2b3f",
+        "surface-container-highest": "#26364a",
+        "surface-variant": "#26364a",
+        "on-surface": "#d3e4fe",
+        "on-surface-variant": "#e4beba",
+        background: "#031427",
+        "on-background": "#d3e4fe",
+        primary: "#ffb3ad",
+        "on-primary": "#68000a",
+        "primary-container": "#ff5451",
+        "on-primary-container": "#5c0008",
+        secondary: "#4edea3",
+        "on-secondary": "#003824",
+        "secondary-container": "#00a572",
+        "on-secondary-container": "#00311f",
+        tertiary: "#ffb690",
+        "on-tertiary": "#552100",
+        "tertiary-container": "#ec6a06",
+        "on-tertiary-container": "#4a1c00",
+        error: "#ffb4ab",
+        "on-error": "#690005",
+        "error-container": "#93000a",
+        "on-error-container": "#ffdad6",
+        outline: "#ab8986",
+        "outline-variant": "#5b403e",
+      },
+      fontSize: {
+        "display-lg": ["48px", { lineHeight: "56px", letterSpacing: "-0.02em", fontWeight: "700" }],
+        "headline-lg": ["32px", { lineHeight: "40px", letterSpacing: "-0.01em", fontWeight: "600" }],
+        "headline-md": ["24px", { lineHeight: "32px", fontWeight: "600" }],
+        "body-lg": ["18px", { lineHeight: "28px" }],
+        "body-md": ["16px", { lineHeight: "24px" }],
+        "body-sm": ["14px", { lineHeight: "20px" }],
+        "label-md": ["12px", { lineHeight: "16px", letterSpacing: "0.05em", fontWeight: "600" }],
+      },
+    },
+  },
   plugins: [],
 };
 export default config;

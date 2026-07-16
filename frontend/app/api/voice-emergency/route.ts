@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { runDispatchPipeline } from "@/lib/dispatch-pipeline";
+import { fetchNearbyHospitals } from "@/lib/nearby";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -32,49 +33,48 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
   }
-
   if (!body.audioBase64 && !body.transcript) {
     return NextResponse.json({ error: "No audio or transcript provided" }, { status: 400 });
   }
 
-  // 1. Extract structured fields from the voice message (any language)
+  const hasCoords = body.latitude != null && body.longitude != null;
+
+  // SPEED: run voice understanding and hospital discovery in PARALLEL.
+  const intakePromise = fetch(`${AI_SERVICE_URL}/voice-intake`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      audio_base64: body.audioBase64 ?? null,
+      mime_type: body.mimeType ?? "audio/webm",
+      transcript: body.transcript ?? null,
+    }),
+    cache: "no-store",
+  }).then((r) => {
+    if (!r.ok) throw new Error(`voice-intake ${r.status}`);
+    return r.json() as Promise<VoiceIntake>;
+  });
+  const hospitalsPromise = hasCoords
+    ? fetchNearbyHospitals(body.latitude as number, body.longitude as number).catch(() => undefined)
+    : Promise.resolve(undefined);
+
   let intake: VoiceIntake;
+  let hospitals: Awaited<typeof hospitalsPromise>;
   try {
-    const res = await fetch(`${AI_SERVICE_URL}/voice-intake`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        audio_base64: body.audioBase64 ?? null,
-        mime_type: body.mimeType ?? "audio/webm",
-        transcript: body.transcript ?? null,
-      }),
-      cache: "no-store",
-    });
-    if (!res.ok) throw new Error(`voice-intake ${res.status}`);
-    intake = await res.json();
+    [intake, hospitals] = await Promise.all([intakePromise, hospitalsPromise]);
   } catch (err) {
     console.error("Voice intake failed:", err);
-    return NextResponse.json(
-      { error: "Voice service unavailable. Is the AI service running?" },
-      { status: 502 }
-    );
+    return NextResponse.json({ error: "Voice service unavailable. Is the AI service running?" }, { status: 502 });
   }
 
-  const hasCoords = body.latitude != null && body.longitude != null;
-  const address =
-    intake.address ||
-    (hasCoords ? "Live GPS location from caller's device" : null);
-
+  const address = intake.address || (hasCoords ? "Live GPS location from caller's device" : null);
   if (!address && !hasCoords) {
     return NextResponse.json({
       status: "NEED_LOCATION",
       intake,
-      error:
-        "Could not determine the emergency location. Please enable location access or say the address clearly and try again.",
+      error: "Could not determine the emergency location. Enable location access or set the incident location on the map.",
     });
   }
 
-  // 2. Store the emergency (voice defaults for missing fields)
   const emergency = await prisma.emergencyRequest.create({
     data: {
       patientName: intake.patient_name || "Unknown (voice call)",
@@ -89,9 +89,8 @@ export async function POST(req: Request) {
     },
   });
 
-  // 3. Run the same autonomous dispatch flow
   try {
-    const outcome = await runDispatchPipeline(emergency.id);
+    const outcome = await runDispatchPipeline(emergency.id, hospitals);
     return NextResponse.json({
       emergencyId: emergency.id,
       status: outcome.status,

@@ -3,5 +3,86 @@
 @tailwind utilities;
 
 body {
-  @apply bg-slate-950 text-slate-100 antialiased;
+  font-family: "Inter", sans-serif;
+  background-color: #020617;
+  color: #d3e4fe;
+}
+
+.material-symbols-outlined {
+  font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24;
+}
+.mso-fill {
+  font-variation-settings: "FILL" 1, "wght" 400, "GRAD" 0, "opsz" 24;
+}
+
+.glass-panel {
+  background: rgba(3, 20, 39, 0.6);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5);
+}
+.glass-card {
+  background: rgba(16, 32, 52, 0.4);
+  backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  transition: all 0.3s ease;
+}
+.glass-card:hover {
+  background: rgba(16, 32, 52, 0.6);
+  border-color: rgba(255, 179, 173, 0.3);
+  transform: translateY(-2px);
+}
+.emergency-glow {
+  box-shadow: 0 0 20px rgba(239, 68, 68, 0.3);
+}
+
+.status-pulse {
+  position: relative;
+}
+.status-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid currentColor;
+  animation: pulse-ring 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes pulse-ring {
+  0% { transform: scale(0.8); opacity: 1; }
+  100% { transform: scale(2); opacity: 0; }
+}
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: #031427; }
+::-webkit-scrollbar-thumb { background: #26364a; border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: #ffb3ad; }
+
+.leaflet-container {
+  background: #000f21;
+  font-family: "Inter", sans-serif;
+}
+.leaflet-popup-content-wrapper, .leaflet-popup-tip {
+  background: rgba(16, 32, 52, 0.95);
+  color: #d3e4fe;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.emoji-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 9999px;
+  background: rgba(3, 20, 39, 0.9);
+  border: 2px solid #ffb3ad;
+  font-size: 22px;
+  box-shadow: 0 0 12px rgba(255, 84, 81, 0.5);
+}
+.pin-ambulance { border-color: #ffb690; box-shadow: 0 0 14px rgba(236, 106, 6, 0.7); animation: pin-pulse 1.6s infinite; }
+.pin-patient { border-color: #ff5451; }
+.pin-hospital { border-color: #4edea3; box-shadow: 0 0 12px rgba(78, 222, 163, 0.4); }
+@keyframes pin-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.15); }
 }
