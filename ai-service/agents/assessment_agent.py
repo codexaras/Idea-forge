@@ -1,4 +1,4 @@
-"""Assessment agent: Gemini triage with deterministic rule fallback."""
+
 import logging
 import re
 from typing import Any, Dict, Optional

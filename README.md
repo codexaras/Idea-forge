@@ -18,7 +18,7 @@ equipment, and keeps both the patient and the hospital informed live — with ze
 | Layer | Technology |
 |---|---|
 | Frontend | Next.js 14 (App Router) · React 18 · TypeScript · Tailwind CSS |
-| Design | Custom "Critical Ops" dark glassmorphic system · Inter + Space Grotesk · Material Symbols |
+| Design | JeevanSetu brand (जीवनसेतु — bridge of life) · "Critical Ops" dark glass system · Inter + Space Grotesk · custom SVG-style map pins |
 | Maps | Leaflet + react-leaflet · CARTO dark tiles · custom SVG-style markers |
 | Backend API | Next.js Route Handlers (REST) · Zod validation |
 | AI Service | Python · FastAPI · **LangGraph** (agent orchestration) · Uvicorn |
@@ -80,11 +80,23 @@ widening until the area contains an open full-capability hospital. Each facility
 - **GENERAL** — trauma baseline, other specialties probabilistic
 - **BASIC** (clinic/nursing home/diagnostic lab) — never receives HIGH/CRITICAL patients
 
-Selection tiers (first match wins, distance breaks ties, ADVANCED preferred):
-1. Open hospital with the **exact required specialty** (e.g. cardiac unit for a heart attack)
-2. Any open full hospital (stabilisation) — specialty unavailable nearby
-3. **Capacity override** — every hospital full ⇒ nearest capable ER is alerted anyway (diversion rules)
-4. Basic clinic — only for LOW severity with no specialty need
+Each hospital also carries **primary specialties** — what it is actually *known for*, derived
+from its real name and live map data ("Heart Institute" → cardiac, "Bone & Joint Centre" → trauma).
+
+Selection tiers (first match wins; specialist-known centre > generic big hospital > distance):
+1. **Specialist centre** for the required care with beds (cardiac → heart institute, fracture → ortho centre)
+2. Open hospital that offers the required specialty
+3. Any open full hospital (stabilisation) — specialty unavailable nearby
+4. **Capacity override** — every hospital full ⇒ nearest capable ER is alerted anyway (diversion rules)
+5. Basic clinic — only for LOW severity with no specialty need
+
+Result: different problems genuinely route to different hospitals from the same location.
+
+**Hospital redirect engine (never fails):** when a hospital redirects a case it names a reason;
+the optimiser re-selects with the case's required specialty, excluding the redirecting hospital
+*and every previous redirector* (audit-tracked), escalating the search radius **15 → 30 → 60 km**,
+ending in capacity override — a redirected patient always gets a next hospital. Redirect chains
+(A→B→C) work and can never loop back.
 
 Every choice ships with a human-readable `match_reason` shown on the hospital dashboard
 ("Offers cardiac care with beds available" / "⚠ CAPACITY OVERRIDE…").
@@ -102,7 +114,8 @@ journey along the real geometry (demo time compression 6×) with phase transitio
 ## 6. Website Workflow
 
 **Patient (SOS):** open site → GPS locked instantly + nearby hospitals mapped (tap-to-move pin
-for incidents elsewhere) → tap mic, speak any language (live transcript, auto engine swap
+for incidents elsewhere) → **route race**: real road routes to the 5 nearest hospitals draw as red
+candidates, the fastest *suitable* one snaps green with an ETA tag ("12 MIN — SELECTED") → tap mic, speak any language (live transcript, auto engine swap
 EN↔HI) → 2 s of silence ⇒ auto-dispatch → live screen: moving ambulance, 4-step timeline,
 counting ETA, driver name + phone, hospital name + phone, **first-aid steps for the specific
 problem**, records-shared confirmation → milestone notifications through to hospital arrival.
@@ -124,6 +137,9 @@ with 🚑 AMBULANCE INBOUND alerts on the receiving hospital.
 - Optional medical profile (blood group, conditions, meds, allergies) — attached **only** when the
   caller is the patient (detected from their own words in any language); private otherwise
 - Live hospitals anywhere on Earth (TomTom/OSM) with real specialties + phone numbers, availability simulated
+- **Route-racing visualisation** — candidate routes drawn live (red), best suitable route selected (green) with ETA tag
+- **Primary-specialty routing** — heart institutes get cardiac cases, ortho centres get fractures; treatment chips on every hospital card marked *live data* vs *estimated*
+- **Never-fail redirect engine** — reasoned redirects, specialty-aware re-selection, 15/30/60 km escalation, redirect-history exclusion
 - Capability-first hospital matching, capacity override, adaptive 12/25/50 km search
 - Equipment-matched ambulance classes (ALS-Cardiac / ALS / Trauma / BLS + hospital ALS-H units)
 - Mass-casualty detection ("char log ghayal" → 4) with multi-unit convoy dispatch

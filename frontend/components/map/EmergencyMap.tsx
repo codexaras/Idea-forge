@@ -50,12 +50,12 @@ export default function EmergencyMap({ patient, ambulance, hospital, routeToPati
       style={{ height: fullHeight ? "100%" : 420, width: "100%", borderRadius: fullHeight ? 0 : 12 }}
       scrollWheelZoom
     >
-      <TileLayer attribution="&copy; OpenStreetMap &copy; CARTO" url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
+      <TileLayer attribution="&copy; OpenStreetMap &copy; CARTO" url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png" />
       {routeToPatient && (
-        <Polyline positions={toLatLng(routeToPatient)} pathOptions={{ color: "#ec6a06", weight: 5 }} />
+        <Polyline positions={toLatLng(routeToPatient)} pathOptions={{ color: "#e8740c", weight: 5, opacity: 0.9 }} />
       )}
       {routeToHospital && (
-        <Polyline positions={toLatLng(routeToHospital)} pathOptions={{ color: "#4edea3", weight: 5, dashArray: "8 8" }} />
+        <Polyline positions={toLatLng(routeToHospital)} pathOptions={{ color: "#0c9f6e", weight: 5, dashArray: "8 8", opacity: 0.9 }} />
       )}
       {(otherHospitals ?? []).map((h, i) => (
         <Marker key={i} position={[h.lat, h.lon]} icon={pin("add", "dot map-pin--full")}>

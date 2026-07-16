@@ -319,7 +319,7 @@ export default function HospitalDashboard() {
         <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           {metric("Incoming", String(active.length).padStart(2, "0"), "text-primary", "ambulance")}
           {metric("Critical", String(critical.length).padStart(2, "0"), "text-error", "emergency")}
-          {metric("Next arrival", nextEta != null ? `${Math.max(0.1, nextEta).toFixed(0)}m` : "—", "text-tertiary", "schedule")}
+          {metric("Next arrival", nextEta != null ? `${Math.max(1, Math.ceil(nextEta))} min` : "—", "text-tertiary", "schedule")}
           {metric("ER beds", String(hospital?.resources?.generalBedsAvailable ?? 0), "text-secondary", "bed")}
           {metric("ICU beds", String(hospital?.resources?.icuBedsAvailable ?? 0), "text-secondary", "monitor_heart")}
           {metric("Ventilators", String(hospital?.resources?.ventilatorsAvailable ?? 0), "text-secondary", "respiratory_rate")}
@@ -363,7 +363,7 @@ export default function HospitalDashboard() {
                       <div className="text-right shrink-0">
                         <StatusBadge value={sev} />
                         <p className={`num text-body-md font-bold mt-1 ${s.arrived ? "text-secondary" : "text-tertiary"}`}>
-                          {s.arrived ? "ARRIVED" : `${Math.max(0.1, s.etaHospMin).toFixed(0)}′`}
+                          {s.arrived ? "ARRIVED" : `${Math.max(1, Math.ceil(s.etaHospMin))} min`}
                         </p>
                       </div>
                     </div>
@@ -406,7 +406,7 @@ export default function HospitalDashboard() {
                             <p className="font-display text-headline-md font-bold leading-tight">{e.emergencyCategory ?? "Assessing…"}</p>
                             <div className="flex gap-2 mt-1 flex-wrap">
                               <StatusBadge value={e.severity} /><StatusBadge value={e.status} />
-                              <span className="text-label-md uppercase tracking-widest font-bold text-tertiary self-center">{s.arrived ? "ARRIVED AT HOSPITAL" : `${s.phase} · ETA ${Math.max(0.1, s.etaHospMin).toFixed(0)} MIN`}</span>
+                              <span className="text-label-md uppercase tracking-widest font-bold text-tertiary self-center">{s.arrived ? "ARRIVED AT HOSPITAL" : `${s.phase} · ETA ${Math.max(1, Math.ceil(s.etaHospMin))} MIN`}</span>
                             </div>
                           </div>
                           {!closed && !acc && (
@@ -541,7 +541,7 @@ export default function HospitalDashboard() {
                           <p className="text-body-sm text-on-surface-variant mt-2"><b>Equipment:</b> {inc.ambulance.equipment.join(", ") || "standard"}</p>
                           <div className="mt-3">
                             <div className="flex justify-between text-label-md uppercase text-on-surface-variant mb-1">
-                              <span>{s.phase}</span><span>{s.arrived ? "arrived" : `${Math.max(0.1, s.etaHospMin).toFixed(1)} min to hospital`}</span>
+                              <span>{s.phase}</span><span>{s.arrived ? "arrived" : `${Math.max(1, Math.ceil(s.etaHospMin))} min to hospital`}</span>
                             </div>
                             <div className="h-1.5 bg-surface-container rounded-full overflow-hidden">
                               <div className="h-full bg-tertiary transition-all duration-1000" style={{ width: `${s.arrived ? 100 : Math.min(96, Math.max(4, 100 - (s.etaHospMin / (inc.ambulanceToPatientMin + inc.patientToHospitalMin + 1)) * 100))}%` }} />

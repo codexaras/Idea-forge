@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { fetchNearbyHospitals, haversineKm, NearbyHospital } from "@/lib/nearby";
+import { fetchNearbyHospitals, NearbyHospital } from "@/lib/nearby";
+import { fetchRoadRoute } from "@/lib/route";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -115,8 +116,9 @@ export async function POST(req: Request) {
       },
     });
 
-    const km = Math.round(haversineKm(lat, lon, pick.latitude, pick.longitude) * 1.4 * 10) / 10;
-    const min = Math.max(2, Math.round((km / 40) * 60 * 10) / 10);
+    const leg = await fetchRoadRoute(lat, lon, pick.latitude, pick.longitude);
+    const km = leg.distance_km;
+    const min = leg.duration_min;
 
     await prisma.$transaction([
       prisma.dispatch.update({
@@ -125,10 +127,7 @@ export async function POST(req: Request) {
           hospitalId: newHospital.id,
           patientToHospitalKm: km,
           patientToHospitalMin: min,
-          routeToHospitalGeometry: {
-            type: "LineString",
-            coordinates: [[lon, lat], [pick.longitude, pick.latitude]],
-          } as never,
+          routeToHospitalGeometry: leg.geometry as never,
         },
       }),
       prisma.emergencyRequest.update({

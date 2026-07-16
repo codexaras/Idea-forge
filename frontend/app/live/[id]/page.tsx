@@ -268,7 +268,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                   <div className="flex justify-between items-end mb-3">
                     <span className="text-label-md uppercase text-on-surface-variant">Live Status</span>
                     {sim.phase !== "done" && (
-                      <span className="text-headline-lg text-primary">{Math.max(0.1, sim.remainMin).toFixed(1)} min</span>
+                      <span className="num text-headline-lg text-primary font-bold">{Math.max(1, Math.ceil(sim.remainMin))} min</span>
                     )}
                   </div>
                   <div className="space-y-2.5">

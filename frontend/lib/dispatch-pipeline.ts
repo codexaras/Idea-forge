@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { callDispatchService, DispatchResult } from "@/lib/ai-service";
 import { fetchNearbyHospitals, generateAmbulances, hospitalAmbulances, geocodeAddress, NearbyHospital } from "@/lib/nearby";
+import { fetchRoadRoute } from "@/lib/route";
 
 export interface PipelineOutcome {
   status: "DISPATCHED" | "FAILED";
@@ -15,14 +16,14 @@ import { haversineKm, SimAmbulance } from "@/lib/nearby";
  * is unreachable or returns no assignment. A patient is never left without a
  * hospital and an ambulance.
  */
-function localAutoAssign(
+async function localAutoAssign(
   symptoms: string,
   age: number,
   lat: number,
   lon: number,
   hospitals: NearbyHospital[],
   ambulances: SimAmbulance[]
-): DispatchResult {
+): Promise<DispatchResult> {
   const text = symptoms.toLowerCase();
   let severity = "MEDIUM";
   if (/unconscious|not breathing|no pulse|cardiac arrest|severe bleeding|choking|seizure|stroke|unresponsive/.test(text)) severity = "CRITICAL";
@@ -71,9 +72,12 @@ function localAutoAssign(
   const units = ranked.slice(0, Math.min(patientsCount, ranked.length));
   const ambulance = units[0];
 
-  const toPatientKm = Math.round(haversineKm(lat, lon, ambulance.latitude, ambulance.longitude) * 1.4 * 10) / 10;
-  const toHospKm = Math.round(haversineKm(lat, lon, hospital.latitude, hospital.longitude) * 1.4 * 10) / 10;
-  const eta = (km: number) => Math.max(2, Math.round((km / 40) * 60 * 10) / 10);
+  // Real road routes for both legs — identical logic to the AI path, so the
+  // map never shows one kind of route "to go" and another "to come".
+  const [legToPatient, legToHospital] = await Promise.all([
+    fetchRoadRoute(ambulance.latitude, ambulance.longitude, lat, lon),
+    fetchRoadRoute(lat, lon, hospital.latitude, hospital.longitude),
+  ]);
 
   return {
     emergency_id: "",
@@ -106,16 +110,8 @@ function localAutoAssign(
     })),
     patients_count: patientsCount,
     needed_equipment: needEq,
-    route_to_patient: {
-      distance_km: toPatientKm, duration_min: eta(toPatientKm),
-      geometry: { type: "LineString", coordinates: [[ambulance.longitude, ambulance.latitude], [lon, lat]] },
-      label: "Estimated route (offline fallback)",
-    },
-    route_to_hospital: {
-      distance_km: toHospKm, duration_min: eta(toHospKm),
-      geometry: { type: "LineString", coordinates: [[lon, lat], [hospital.longitude, hospital.latitude]] },
-      label: "Estimated route (offline fallback)",
-    },
+    route_to_patient: legToPatient,
+    route_to_hospital: legToHospital,
   } as DispatchResult;
 }
 
@@ -195,7 +191,7 @@ export async function runDispatchPipeline(
   if (!result || result.status !== "DISPATCHED" || !result.hospital || !result.ambulance) {
     console.warn("Falling back to local auto-assign for", emergency.id);
     result = {
-      ...localAutoAssign(emergency.symptoms, emergency.age, lat, lon, hospitals, ambulances),
+      ...(await localAutoAssign(emergency.symptoms, emergency.age, lat, lon, hospitals, ambulances)),
       emergency_id: emergency.id,
     };
   }

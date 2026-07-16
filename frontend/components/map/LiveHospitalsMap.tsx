@@ -43,6 +43,11 @@ interface CandidateRoute {
   suitable: boolean;
 }
 
+function fmtMin(m: number): string {
+  const v = Math.max(1, Math.round(m));
+  return v >= 60 ? `${Math.floor(v / 60)} hr ${v % 60} min` : `${v} min`;
+}
+
 function careLabel(cl: NearbyHospital["care_level"]) {
   return cl === "ADVANCED" ? "Advanced care" : cl === "BASIC" ? "Basic clinic" : "General hospital";
 }
@@ -173,7 +178,6 @@ export default function LiveHospitalsMap({
   }, [hospitals, coords?.lat, coords?.lon]);
 
   const center: [number, number] = coords ? [coords.lat, coords.lon] : [20.59, 78.96];
-  const nearest = hospitals.slice(0, 3);
   const best = routes.find((r) => r.id === bestId);
 
   return (
@@ -186,7 +190,7 @@ export default function LiveHospitalsMap({
           ) : phase === "routing" || phase === "drawing" ? (
             <><span className="w-1.5 h-1.5 rounded-full bg-error animate-pulse inline-block" />Evaluating {routes.length || "…"} routes</>
           ) : phase === "done" && best ? (
-            <><span className="w-1.5 h-1.5 rounded-full bg-secondary inline-block" />Fastest suitable · {best.name.split(" ").slice(0, 3).join(" ")} · <span className="num">{best.durationMin}′</span></>
+            <><span className="w-1.5 h-1.5 rounded-full bg-secondary inline-block" />Fastest suitable · {best.name.split(" ").slice(0, 3).join(" ")} · <span className="num">{fmtMin(best.durationMin)}</span></>
           ) : coords ? (
             <>{hospitals.length} hospitals · {source === "manual" ? "manual pin" : "live GPS"}</>
           ) : (
@@ -195,9 +199,10 @@ export default function LiveHospitalsMap({
         </span>
       </div>
 
-      <div className="rounded-xl overflow-hidden hairline">
-        <MapContainer center={center} zoom={coords ? 13 : 5} style={{ height: 360, width: "100%" }} scrollWheelZoom zoomControl={false}>
-          <TileLayer attribution="&copy; OpenStreetMap &copy; CARTO" url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png" />
+      <div className="grid grid-cols-12 gap-3 items-stretch">
+      <div className="col-span-12 lg:col-span-8 rounded-xl overflow-hidden hairline">
+        <MapContainer center={center} zoom={coords ? 13 : 5} style={{ height: 400, width: "100%" }} scrollWheelZoom zoomControl={false}>
+          <TileLayer attribution="&copy; OpenStreetMap &copy; CARTO" url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png" />
           <FlyTo coords={coords ? [coords.lat, coords.lon] : null} />
           <ClickPicker onPick={onPick} />
 
@@ -209,9 +214,9 @@ export default function LiveHospitalsMap({
             if (pts.length < 2) return null;
             return isBest ? (
               <span key={r.id}>
-                <Polyline positions={r.path} pathOptions={{ color: "#4edea3", weight: 10, opacity: 0.18 }} />
-                <Polyline positions={r.path} pathOptions={{ color: "#4edea3", weight: 4, opacity: 0.95 }}>
-                  <Tooltip permanent direction="top" className="route-eta-tip">{`${r.durationMin} min — selected`}</Tooltip>
+                <Polyline positions={r.path} pathOptions={{ color: "#0c9f6e", weight: 11, opacity: 0.16 }} />
+                <Polyline positions={r.path} pathOptions={{ color: "#0c9f6e", weight: 4.5, opacity: 0.95 }}>
+                  <Tooltip permanent direction="top" className="route-eta-tip">{`${fmtMin(r.durationMin)} — selected`}</Tooltip>
                 </Polyline>
               </span>
             ) : (
@@ -219,7 +224,7 @@ export default function LiveHospitalsMap({
                 key={r.id}
                 positions={pts}
                 pathOptions={{
-                  color: rejected ? "#5b6b80" : "#ff5451",
+                  color: rejected ? "#9aa7b8" : "#e8443c",
                   weight: rejected ? 2 : 3,
                   opacity: rejected ? 0.3 : 0.75,
                   dashArray: "6 8",
@@ -230,7 +235,7 @@ export default function LiveHospitalsMap({
 
           {coords && (
             <>
-              <Circle center={[coords.lat, coords.lon]} radius={300} pathOptions={{ color: "#ff5451", fillOpacity: 0.15 }} />
+              <Circle center={[coords.lat, coords.lon]} radius={300} pathOptions={{ color: "#e8443c", fillOpacity: 0.12 }} />
               <Marker
                 position={[coords.lat, coords.lon]}
                 icon={pin("person_pin_circle", source === "manual" ? "manual" : "patient")}
@@ -258,6 +263,70 @@ export default function LiveHospitalsMap({
         </MapContainer>
       </div>
 
+      {/* LIVE DECISION PANEL — the agent compares ETAs here, judges watch it choose */}
+      <div className="col-span-12 lg:col-span-4 glass-panel hairline rounded-xl overflow-hidden flex flex-col" style={{ minHeight: 400 }}>
+        <div className="px-3.5 py-3 border-b border-white/10 flex items-center justify-between">
+          <span className="panel-title" style={{ color: "#d3e4fe" }}>
+            <span className="material-symbols-outlined">alt_route</span>Dispatch Decision
+          </span>
+          {phase === "done" ? (
+            <span className="text-[10px] uppercase tracking-widest font-bold text-secondary">Selected</span>
+          ) : phase !== "idle" ? (
+            <span className="text-[10px] uppercase tracking-widest font-bold text-error animate-pulse">Comparing ETAs</span>
+          ) : null}
+        </div>
+        <div className="flex-1 overflow-y-auto divide-y divide-white/5">
+          {routes.length === 0 && (
+            <p className="p-4 text-body-sm text-on-surface-variant">{coords ? "Calculating routes to the nearest hospitals…" : "Set a location to compare hospitals."}</p>
+          )}
+          {[...routes]
+            .sort((a, b) => a.durationMin - b.durationMin)
+            .map((r) => {
+              const h = hospitals.find((x) => x.id === r.id);
+              const isBest = phase === "done" && r.id === bestId;
+              const rejected = phase === "done" && r.id !== bestId;
+              return (
+                <div key={r.id} className={`px-3.5 py-3 transition-all ${isBest ? "bg-secondary/10 border-l-4 border-secondary" : rejected ? "opacity-45 border-l-4 border-transparent" : "border-l-4 border-transparent"}`}>
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="min-w-0">
+                      <p className="font-display font-semibold text-body-sm leading-snug truncate">{r.name}</p>
+                      <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/70 mt-0.5">
+                        {h ? careLabel(h.care_level) : ""}{h && !h.available ? " · full" : ""}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className={`num text-[22px] leading-6 font-bold ${isBest ? "text-secondary" : rejected ? "text-on-surface-variant" : "text-tertiary"}`}>
+                        {Math.max(1, Math.round(r.durationMin))}
+                      </p>
+                      <p className="text-[9px] uppercase tracking-widest text-on-surface-variant/60">min ETA</p>
+                    </div>
+                  </div>
+                  {h && (
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {(h.specializations.length ? h.specializations : ["general"]).slice(0, 4).map((s) => (
+                        <span key={s} className={`text-[9px] uppercase font-semibold px-1.5 py-0.5 rounded ${h.primary_specialties?.includes(s) ? "bg-secondary/15 text-secondary" : "bg-white/5 text-on-surface-variant"}`}>{s}</span>
+                      ))}
+                      <span className="text-[9px] uppercase font-semibold px-1.5 py-0.5 rounded bg-white/5 text-on-surface-variant num">{h.general_beds_available} beds · {h.icu_beds_available} ICU</span>
+                    </div>
+                  )}
+                  {isBest && (
+                    <p className="text-[10px] uppercase tracking-[0.14em] font-bold text-secondary mt-1.5 flex items-center gap-1">
+                      <span className="material-symbols-outlined" style={{ fontSize: 13 }}>check_circle</span>
+                      Fastest suitable — selected
+                    </p>
+                  )}
+                  {rejected && (
+                    <p className="text-[10px] uppercase tracking-[0.14em] text-on-surface-variant/60 mt-1.5">
+                      {!r.suitable ? "Unsuitable / at capacity" : "Slower ETA"}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+        </div>
+      </div>
+      </div>
+
       <div className="flex items-center justify-between flex-wrap gap-2 -mt-1">
         {onPick && (
           <p className="text-[10px] uppercase tracking-[0.14em] text-on-surface-variant/60">
@@ -270,29 +339,6 @@ export default function LiveHospitalsMap({
         </p>
       </div>
 
-      {nearest.length > 0 && (
-        <div className="grid sm:grid-cols-3 gap-3">
-          {nearest.map((h, i) => (
-            <div key={h.id} className={`glass-card rounded-lg p-3 text-body-sm border ${h.available ? "border-secondary/20" : "border-white/5 opacity-60"}`}>
-              <p className="font-display font-semibold truncate">{i + 1}. {h.name}</p>
-              <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/70">{careLabel(h.care_level)} · {h.services_source === "live" ? "live data" : "estimated"}</p>
-              <div className="flex flex-wrap gap-1 mt-1.5">
-                {(h.specializations.length ? h.specializations : ["general"]).slice(0, 4).map((s) => (
-                  <span key={s} className={`text-[10px] uppercase font-semibold px-1.5 py-0.5 rounded ${h.primary_specialties?.includes(s) ? "bg-secondary/15 text-secondary" : "bg-white/5 text-on-surface-variant"}`}>
-                    {s}
-                  </span>
-                ))}
-              </div>
-              <p className="text-on-surface-variant text-label-md mt-1.5 num">
-                {h.distance_km} km · Beds {h.general_beds_available} · ICU {h.icu_beds_available}
-              </p>
-              {h.phone && (
-                <a href={`tel:${h.phone}`} className="text-label-md text-secondary font-bold num">☎ {h.phone}</a>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

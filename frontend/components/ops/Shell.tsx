@@ -80,9 +80,6 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
             Emergency Call
           </Link>
           <NotificationCenter />
-          <span className="material-symbols-outlined text-on-surface-variant hover:text-primary cursor-pointer hidden sm:block">
-            hub
-          </span>
           <Link href="/profile" aria-label="Medical profile" className="material-symbols-outlined text-on-surface-variant hover:text-primary">
             account_circle
           </Link>

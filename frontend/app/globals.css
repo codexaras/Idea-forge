@@ -58,7 +58,7 @@ body {
 ::-webkit-scrollbar-thumb:hover { background: #ffb3ad; }
 
 .leaflet-container {
-  background: #000f21;
+  background: #e9edf3;
   font-family: "Inter", sans-serif;
 }
 .leaflet-popup-content-wrapper, .leaflet-popup-tip {

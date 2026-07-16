@@ -8,8 +8,23 @@ const MAX_SECONDS = 30;
 
 interface SR {
   lang: string; continuous: boolean; interimResults: boolean;
-  onresult: (e: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void;
+  onresult: (e: { results: ArrayLike<{ 0: { transcript: string; confidence?: number }; isFinal: boolean }> }) => void;
   start: () => void; stop: () => void;
+}
+
+/* ---- language detection: keep Hindi in Devanagari, English in English ---- */
+const HINDI_ROMAN = ["mujhe", "mujhko", "mera", "mere", "meri", "raha", "rahi", "rha", "hai", "hain", "nahi", "nhi", "dard", "seene", "sine", "saans", "sans", "gaya", "gayi", "karo", "jaldi", "bhejo", "madad", "haddi", "toot", "ghayal", "bahut", "tez", "aa", "ko", "ka", "ki", "se", "par", "aur", "kya", "abhi", "yahan", "wahan", "bhai", "papa", "dost"];
+const ENGLISH_WORDS = ["the", "is", "my", "i", "am", "have", "having", "pain", "help", "chest", "breathing", "breathe", "heart", "attack", "please", "emergency", "accident", "injured", "broken", "bone", "leg", "bleeding", "friend", "father", "mother", "severe", "can't", "cannot", "need", "ambulance"];
+
+function detectLang(text: string): "hi" | "en" | null {
+  if (/[ऀ-ॿ]/.test(text)) return "hi"; // Devanagari script = Hindi
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length < 3) return null;
+  const hi = words.filter((w) => HINDI_ROMAN.includes(w)).length;
+  const en = words.filter((w) => ENGLISH_WORDS.includes(w)).length;
+  if (hi >= 2 && hi > en) return "hi";
+  if (en >= 2 && en > hi) return "en";
+  return null;
 }
 
 export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon: number } | null }) {
@@ -32,8 +47,10 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
   const autoSubmitRef = useRef(false);
   const silenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const langRef = useRef("");
-  const langSwitchedRef = useRef(false);
+  const langSwitchesRef = useRef(0);
   const recordStartRef = useRef(0);
+  const confidencesRef = useRef<number[]>([]);
+  const [langLabel, setLangLabel] = useState("");
 
   useEffect(() => {
     navigator.geolocation?.getCurrentPosition(
@@ -51,6 +68,19 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
     return coords ?? gpsRef.current;
   }
 
+  function swapLanguage(to: string) {
+    if (langSwitchesRef.current >= 2) return;
+    langSwitchesRef.current += 1;
+    langRef.current = to;
+    confidencesRef.current = [];
+    // wrong-language text is garbage — clear it so the correct script starts clean
+    transcriptRef.current = "";
+    liveTextRef.current = "";
+    setLiveText("");
+    setLangLabel(to.startsWith("hi") ? "हिन्दी" : "English");
+    startRecognition(to);
+  }
+
   function startRecognition(langCode: string) {
     try { recognitionRef.current?.stop(); } catch { /* ignore */ }
     try {
@@ -64,13 +94,33 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
         let finalT = "", interimT = "";
         for (let i = 0; i < e.results.length; i++) {
           const r = e.results[i];
-          if (r.isFinal) finalT += r[0].transcript + " ";
-          else interimT += r[0].transcript + " ";
+          if (r.isFinal) {
+            finalT += r[0].transcript + " ";
+            if (typeof r[0].confidence === "number" && r[0].confidence > 0) confidencesRef.current.push(r[0].confidence);
+          } else interimT += r[0].transcript + " ";
         }
         transcriptRef.current = finalT.trim();
         liveTextRef.current = (finalT + interimT).trim();
         setLiveText(liveTextRef.current);
         lastSpeechRef.current = Date.now();
+
+        // LANGUAGE GUARD — never mix scripts:
+        const cur = langRef.current.toLowerCase();
+        const detected = detectLang(liveTextRef.current);
+        if (detected === "hi" && cur.startsWith("en") && !/[\u0900-\u097F]/.test(liveTextRef.current)) {
+          swapLanguage("hi-IN"); // romanized-Hindi words caught by English engine
+          return;
+        }
+        if (detected === "en" && cur.startsWith("hi") && !/[\u0900-\u097F]/.test(liveTextRef.current)) {
+          swapLanguage("en-IN");
+          return;
+        }
+        // low recognizer confidence over multiple phrases = wrong engine
+        const conf = confidencesRef.current;
+        if (conf.length >= 2) {
+          const avg = conf.reduce((a, b) => a + b, 0) / conf.length;
+          if (avg < 0.45) swapLanguage(cur.startsWith("hi") ? "en-IN" : "hi-IN");
+        }
       };
       sr.start();
       recognitionRef.current = sr;
@@ -105,8 +155,10 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
       // hot-swap English<->Hindi if nothing is being understood. Any other
       // language is handled by the Gemini audio path automatically.
       langRef.current = navigator.language || "en-IN";
-      langSwitchedRef.current = false;
+      langSwitchesRef.current = 0;
+      confidencesRef.current = [];
       recordStartRef.current = Date.now();
+      setLangLabel(langRef.current.toLowerCase().startsWith("hi") ? "हिन्दी" : "English");
       startRecognition(langRef.current);
 
       setSeconds(0);
@@ -123,14 +175,11 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
       silenceTimerRef.current = setInterval(() => {
         // AUTO LANGUAGE: speech happening but zero words after 3.5s -> swap engine
         if (
-          !langSwitchedRef.current &&
+          langSwitchesRef.current === 0 &&
           liveTextRef.current.trim().length === 0 &&
           Date.now() - recordStartRef.current > 3500
         ) {
-          langSwitchedRef.current = true;
-          const alt = langRef.current.toLowerCase().startsWith("hi") ? "en-IN" : "hi-IN";
-          langRef.current = alt;
-          startRecognition(alt);
+          swapLanguage(langRef.current.toLowerCase().startsWith("hi") ? "en-IN" : "hi-IN");
         }
         // AUTO-DISPATCH: 2s of silence after speaking -> dispatch, no click needed
         if (
@@ -308,7 +357,7 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
             </button>
           </div>
           <div>
-            <p className="font-display text-headline-md font-bold text-primary tracking-tight">Listening <span className="num">{seconds}s</span></p>
+            <p className="font-display text-headline-md font-bold text-primary tracking-tight">Listening <span className="num">{seconds}s</span>{langLabel && <span className="text-body-sm text-on-surface-variant font-normal"> · {langLabel}</span>}</p>
             <p className="text-body-sm text-on-surface-variant mt-1">
               Your words appear above. Go silent for 2s → auto-dispatch. Or tap to dispatch now.
             </p>
