@@ -28,6 +28,9 @@ class DispatchResponse(BaseModel):
     patient_longitude: Optional[float] = None
     hospital: Optional[Dict[str, Any]] = None
     ambulance: Optional[Dict[str, Any]] = None
+    additional_units: List[Dict[str, Any]] = []
+    patients_count: int = 1
+    needed_equipment: List[str] = []
     route_to_patient: Optional[RouteInfo] = None
     route_to_hospital: Optional[RouteInfo] = None
 

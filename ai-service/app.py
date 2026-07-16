@@ -73,6 +73,9 @@ async def dispatch(req: DispatchRequest) -> DispatchResponse:
         patient_longitude=state.get("patient_longitude"),
         hospital=state.get("selected_hospital"),
         ambulance=state.get("selected_ambulance"),
+        additional_units=state.get("backup_units", []),
+        patients_count=state.get("patients_count", 1),
+        needed_equipment=state.get("needed_equipment", []),
         route_to_patient=RouteInfo(**state["route_to_patient"]),
         route_to_hospital=RouteInfo(**state["route_to_hospital"]),
     )

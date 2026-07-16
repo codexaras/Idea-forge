@@ -5,17 +5,13 @@ import { MapContainer, TileLayer, Marker, Popup, Circle, useMap, useMapEvents } 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
-const MARKER_BASE = "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img";
-const SHADOW = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png";
-
-function icon(color: "red" | "blue" | "grey" | "green" | "orange") {
-  return new L.Icon({
-    iconUrl: `${MARKER_BASE}/marker-icon-2x-${color}.png`,
-    shadowUrl: SHADOW,
-    iconSize: [25, 41],
-    iconAnchor: [12, 41],
-    popupAnchor: [1, -34],
-    shadowSize: [41, 41],
+function pin(glyph: string, variant: string, small = false) {
+  return L.divIcon({
+    className: "",
+    html: `<div class="map-pin ${small ? "map-pin--dot" : ""} map-pin--${variant}"><span class="material-symbols-outlined">${glyph}</span></div>`,
+    iconSize: small ? [26, 31] : [38, 44],
+    iconAnchor: small ? [13, 31] : [19, 44],
+    popupAnchor: [0, small ? -33 : -46],
   });
 }
 
@@ -36,7 +32,7 @@ export interface NearbyHospital {
 }
 
 function careLabel(cl: NearbyHospital["care_level"]) {
-  return cl === "ADVANCED" ? "🏆 Advanced care" : cl === "BASIC" ? "⚕ Basic clinic" : "General hospital";
+  return cl === "ADVANCED" ? "Advanced care" : cl === "BASIC" ? "Basic clinic" : "General hospital";
 }
 
 function FlyTo({ coords }: { coords: [number, number] | null }) {
@@ -90,7 +86,7 @@ export default function LiveHospitalsMap({
   return (
     <div className="grid gap-3">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <h2 className="font-bold text-on-surface">📍 Incident location & nearby hospitals</h2>
+        <h2 className="panel-title" style={{ color: "#d3e4fe" }}><span className="material-symbols-outlined">my_location</span>Incident &amp; nearby hospitals</h2>
         <span className="text-label-md uppercase text-on-surface-variant">
           {loading ? "Scanning hospitals…" : coords ? `${hospitals.length} hospitals found · ${source === "manual" ? "manual pin" : "live GPS"}` : "Waiting for location…"}
         </span>
@@ -104,18 +100,18 @@ export default function LiveHospitalsMap({
             <Circle center={[coords.lat, coords.lon]} radius={300} pathOptions={{ color: "#ff5451", fillOpacity: 0.15 }} />
             <Marker
               position={[coords.lat, coords.lon]}
-              icon={icon(source === "manual" ? "orange" : "red")}
+              icon={pin("person_pin_circle", source === "manual" ? "manual" : "patient")}
               draggable={!!onPick}
               eventHandlers={onPick ? { dragend: (e) => { const p = (e.target as L.Marker).getLatLng(); onPick(p.lat, p.lng); } } : undefined}
             >
-              <Popup>🧑 Incident location {source === "manual" ? "(set manually — drag to adjust)" : "(your live GPS)"}</Popup>
+              <Popup>Incident location {source === "manual" ? "(set manually — drag to adjust)" : "(your live GPS)"}</Popup>
             </Marker>
           </>
         )}
         {hospitals.map((h) => (
-          <Marker key={h.id} position={[h.latitude, h.longitude]} icon={icon(h.available ? "green" : "grey")}>
+          <Marker key={h.id} position={[h.latitude, h.longitude]} icon={pin("local_hospital", h.available ? "open" : "full", true)}>
             <Popup>
-              🏥 <b>{h.name}</b> — {h.available ? "✅ AVAILABLE" : "⛔ FULL"}<br />
+              <b>{h.name}</b> — {h.available ? "ACCEPTING" : "FULL"}<br />
               <b>{careLabel(h.care_level)}</b><br />
               Beds {h.general_beds_available} · ICU {h.icu_beds_available} · Vent {h.ventilators_available}<br />
               <span style={{ fontSize: 11 }}>

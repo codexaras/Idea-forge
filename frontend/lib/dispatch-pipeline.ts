@@ -46,14 +46,28 @@ function localAutoAssign(
   const capableOpen = pool.filter((h) => h.available && specNeeds.every((s) => h.specializations.includes(s)));
   const open = pool.filter((h) => h.available);
   const hList = capableOpen.length ? capableOpen : open.length ? open : pool;
-  const hospital = [...hList].sort((a, b) => a.distance_km - b.distance_km)[0];
+  const hospital = [...hList].sort(
+    (a, b) =>
+      (a.care_level === "ADVANCED" ? 0 : 1) - (b.care_level === "ADVANCED" ? 0 : 1) ||
+      a.distance_km - b.distance_km
+  )[0];
 
-  // Ambulance: nearest AVAILABLE (fleet or hospital unit), else nearest of all
+  // Ambulance: equipment-matched for the issue, nearest first; multi-unit for mass casualty
+  const needEq: string[] = [];
+  if (needed.includes("cardiac") || needed.includes("icu_bed")) needEq.push("defibrillator", "oxygen");
+  if (needed.includes("ventilator")) needEq.push("ventilator", "oxygen");
+  if (needed.includes("trauma")) needEq.push("trauma_kit", "oxygen");
+  if (needed.includes("burn")) needEq.push("burn_kit");
+  const countMatch = /(\d+)\s*(patients|people|persons|log|injured|victims)/i.exec(text);
+  const patientsCount = Math.max(1, Math.min(countMatch ? parseInt(countMatch[1], 10) : (/multiple (people|patients)|mass casualty|char log|kai log/i.test(text) ? 3 : 1), 4));
+
   const availAmb = ambulances.filter((a) => a.status === "AVAILABLE");
   const ambPool = availAmb.length ? availAmb : ambulances;
-  const ambulance = [...ambPool].sort(
-    (a, b) => haversineKm(lat, lon, a.latitude, a.longitude) - haversineKm(lat, lon, b.latitude, b.longitude)
-  )[0];
+  const dist = (a: SimAmbulance) => haversineKm(lat, lon, a.latitude, a.longitude);
+  const hasAll = (a: SimAmbulance) => needEq.every((e) => a.equipment.map((x) => x.toLowerCase()).includes(e));
+  const ranked = [...ambPool].sort((a, b) => (hasAll(a) ? 0 : 1) - (hasAll(b) ? 0 : 1) || dist(a) - dist(b));
+  const units = ranked.slice(0, Math.min(patientsCount, ranked.length));
+  const ambulance = units[0];
 
   const toPatientKm = Math.round(haversineKm(lat, lon, ambulance.latitude, ambulance.longitude) * 1.4 * 10) / 10;
   const toHospKm = Math.round(haversineKm(lat, lon, hospital.latitude, hospital.longitude) * 1.4 * 10) / 10;
@@ -78,11 +92,18 @@ function localAutoAssign(
       specializations: hospital.specializations,
     },
     ambulance: {
-      id: ambulance.id, vehicle_no: ambulance.vehicle_no, status: ambulance.status,
+      id: ambulance.id, vehicle_no: ambulance.vehicle_no, unit_type: ambulance.unit_type, status: ambulance.status,
       latitude: ambulance.latitude, longitude: ambulance.longitude,
       equipment: ambulance.equipment, carrier: ambulance.carrier,
       driver_name: ambulance.driver_name, driver_phone: ambulance.driver_phone,
     },
+    additional_units: units.slice(1).map((u) => ({
+      id: u.id, vehicle_no: u.vehicle_no, unit_type: u.unit_type, status: u.status,
+      latitude: u.latitude, longitude: u.longitude, equipment: u.equipment,
+      carrier: u.carrier, driver_name: u.driver_name, driver_phone: u.driver_phone,
+    })),
+    patients_count: patientsCount,
+    needed_equipment: needEq,
     route_to_patient: {
       distance_km: toPatientKm, duration_min: eta(toPatientKm),
       geometry: { type: "LineString", coordinates: [[ambulance.longitude, ambulance.latitude], [lon, lat]] },
@@ -150,6 +171,7 @@ export async function runDispatchPipeline(
     ambulances: ambulances.map((a) => ({
       id: a.id,
       vehicle_no: a.vehicle_no,
+      unit_type: a.unit_type,
       status: a.status,
       latitude: a.latitude,
       longitude: a.longitude,
@@ -194,10 +216,11 @@ export async function runDispatchPipeline(
       },
     },
   });
+  const unitLabel = ra.unit_type ? `${String(ra.unit_type)} ${String(ra.vehicle_no)}` : String(ra.vehicle_no);
   const ambulance = await prisma.ambulance.upsert({
-    where: { vehicleNo: `${String(ra.vehicle_no)}-${emergency.id.slice(-4)}` },
+    where: { vehicleNo: `${unitLabel}-${emergency.id.slice(-4)}` },
     create: {
-      vehicleNo: `${String(ra.vehicle_no)}-${emergency.id.slice(-4)}`,
+      vehicleNo: `${unitLabel}-${emergency.id.slice(-4)}`,
       status: "ASSIGNED",
       latitude: Number(ra.latitude),
       longitude: Number(ra.longitude),
@@ -208,6 +231,30 @@ export async function runDispatchPipeline(
     },
     update: { status: "ASSIGNED" },
   });
+
+  // MASS CASUALTY: extra units dispatched alongside the primary ambulance
+  const extraUnits = (result.additional_units ?? []) as Record<string, unknown>[];
+  let convoyNote = "";
+  if (extraUnits.length > 0) {
+    const names = extraUnits.map((u) => `${u.unit_type ?? ""} ${u.vehicle_no ?? ""}`.trim());
+    convoyNote = `\n[MASS CASUALTY — ${result.patients_count ?? extraUnits.length + 1} patients · additional units dispatched: ${names.join(", ")}]`;
+    for (const u of extraUnits) {
+      await prisma.ambulance.upsert({
+        where: { vehicleNo: `${String(u.vehicle_no)}-${emergency.id.slice(-4)}` },
+        create: {
+          vehicleNo: `${String(u.vehicle_no)}-${emergency.id.slice(-4)}`,
+          status: "ASSIGNED",
+          latitude: Number(u.latitude),
+          longitude: Number(u.longitude),
+          equipment: (u.equipment as string[]) ?? [],
+          carrier: (u.carrier as string) ?? "108 City EMS Fleet",
+          driverName: (u.driver_name as string) ?? "On-duty paramedic",
+          driverPhone: (u.driver_phone as string) ?? null,
+        },
+        update: { status: "ASSIGNED" },
+      }).catch(() => undefined);
+    }
+  }
 
   await prisma.$transaction([
     prisma.dispatch.create({
@@ -230,6 +277,7 @@ export async function runDispatchPipeline(
         status: "DISPATCHED",
         severity: (result.severity as never) ?? undefined,
         emergencyCategory: result.emergency_category ?? undefined,
+        symptoms: convoyNote ? emergency.symptoms + convoyNote : undefined,
         latitude: result.patient_latitude ?? lat,
         longitude: result.patient_longitude ?? lon,
       },

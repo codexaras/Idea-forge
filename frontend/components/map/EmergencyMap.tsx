@@ -4,27 +4,13 @@ import { MapContainer, TileLayer, Marker, Popup, Polyline } from "react-leaflet"
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
-const MARKER_BASE = "https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img";
-const SHADOW = "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png";
-
-function emojiIcon(emoji: string, cls: string) {
+function pin(glyph: string, variant: string) {
   return L.divIcon({
     className: "",
-    html: `<div class="emoji-pin ${cls}">${emoji}</div>`,
-    iconSize: [40, 40],
-    iconAnchor: [20, 20],
-    popupAnchor: [0, -22],
-  });
-}
-
-function pinIcon(color: "grey" | "blue") {
-  return new L.Icon({
-    iconUrl: `${MARKER_BASE}/marker-icon-2x-${color}.png`,
-    shadowUrl: SHADOW,
-    iconSize: [25, 41],
-    iconAnchor: [12, 41],
-    popupAnchor: [1, -34],
-    shadowSize: [41, 41],
+    html: `<div class="map-pin map-pin--${variant}"><span class="material-symbols-outlined">${glyph}</span></div>`,
+    iconSize: [38, 44],
+    iconAnchor: [19, 44],
+    popupAnchor: [0, -46],
   });
 }
 
@@ -72,33 +58,33 @@ export default function EmergencyMap({ patient, ambulance, hospital, routeToPati
         <Polyline positions={toLatLng(routeToHospital)} pathOptions={{ color: "#4edea3", weight: 5, dashArray: "8 8" }} />
       )}
       {(otherHospitals ?? []).map((h, i) => (
-        <Marker key={i} position={[h.lat, h.lon]} icon={pinIcon("grey")} opacity={0.7}>
+        <Marker key={i} position={[h.lat, h.lon]} icon={pin("add", "dot map-pin--full")}>
           <Popup>
-            🏥 {h.label}
+            {h.label}
             {h.detail ? <><br /><span style={{ fontSize: 11 }}>{h.detail}</span></> : null}
             <br /><i style={{ fontSize: 11 }}>Not selected for this emergency</i>
           </Popup>
         </Marker>
       ))}
       {patient && (
-        <Marker position={[patient.lat, patient.lon]} icon={emojiIcon("🧑", "pin-patient")}>
-          <Popup>🧑 Patient — {patient.label}</Popup>
+        <Marker position={[patient.lat, patient.lon]} icon={pin("personal_injury", "patient")}>
+          <Popup>Patient — {patient.label}</Popup>
         </Marker>
       )}
       {ambulance && (
-        <Marker position={[ambulance.lat, ambulance.lon]} icon={emojiIcon("🚑", "pin-ambulance")}>
+        <Marker position={[ambulance.lat, ambulance.lon]} icon={pin("ambulance", "ambulance")}>
           <Popup>
-            🚑 <b>{ambulance.label}</b>
+            <b>{ambulance.label}</b>
             {ambulance.status ? <><br />Status: <b>{ambulance.status}</b></> : null}
             {ambulance.carrier ? <><br />{ambulance.carrier}</> : null}
             {ambulance.driverName ? <><br />Driver: {ambulance.driverName}</> : null}
-            {ambulance.driverPhone ? <><br />📞 <a href={`tel:${ambulance.driverPhone}`}>{ambulance.driverPhone}</a></> : null}
+            {ambulance.driverPhone ? <><br /><a href={`tel:${ambulance.driverPhone}`}>{ambulance.driverPhone}</a></> : null}
           </Popup>
         </Marker>
       )}
       {hospital && (
-        <Marker position={[hospital.lat, hospital.lon]} icon={emojiIcon("🏥", "pin-hospital")}>
-          <Popup>🏥 Destination hospital — {hospital.label}</Popup>
+        <Marker position={[hospital.lat, hospital.lon]} icon={pin("local_hospital", "hospital")}>
+          <Popup>Destination — {hospital.label}</Popup>
         </Marker>
       )}
     </MapContainer>

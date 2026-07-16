@@ -12,6 +12,9 @@ export interface DispatchResult {
   patient_longitude?: number | null;
   hospital?: Record<string, unknown> | null;
   ambulance?: Record<string, unknown> | null;
+  additional_units?: Record<string, unknown>[];
+  patients_count?: number;
+  needed_equipment?: string[];
   route_to_patient?: RouteInfo | null;
   route_to_hospital?: RouteInfo | null;
 }

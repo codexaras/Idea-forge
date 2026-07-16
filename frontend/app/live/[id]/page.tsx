@@ -153,7 +153,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
         pushNotificationOnce(`${id}-pickup`, "Patient onboard", `Heading to ${d.hospital.name} · ETA ${d.patientToHospitalMin} min. The hospital has been alerted.`);
         fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "EN_ROUTE_TO_HOSPITAL" }) }).catch(() => undefined);
       } else if (sim.phase === "done") {
-        pushNotificationOnce(`${id}-hospital`, "Arrived at hospital", `Patient has reached ${d.hospital.name}. Emergency team is taking over. 💚`);
+        pushNotificationOnce(`${id}-hospital`, "Arrived at hospital", `Patient has reached ${d.hospital.name}. Emergency team is taking over.`);
         fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "COMPLETED" }) }).catch(() => undefined);
       }
     }
@@ -201,7 +201,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
             <div className="p-4 border-b border-white/10 flex justify-between items-center bg-primary/5">
               <div>
                 <h2 className="text-label-md uppercase tracking-widest text-primary font-bold">Active Incident</h2>
-                <p className="text-headline-md text-white font-semibold">{caseId}</p>
+                <p className="font-display text-headline-md text-white font-bold mono-id">{caseId}</p>
               </div>
               <span className="material-symbols-outlined text-primary status-pulse mso-fill">emergency</span>
             </div>
@@ -255,7 +255,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                 </div>
                 <div>
                   <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Assigned Unit</label>
-                  <p className="text-body-md text-tertiary font-bold">🚑 {d?.ambulance.vehicleNo ?? "—"}</p>
+                  <p className="text-body-md text-tertiary font-bold">{d?.ambulance.vehicleNo ?? "—"}</p>
                 </div>
               </div>
               <div>
@@ -269,7 +269,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
               </div>
               {d && (
                 <div className="bg-tertiary/5 border border-tertiary/20 rounded-lg p-4">
-                  <label className="text-label-md uppercase text-tertiary block mb-2 font-bold">🚑 Your Ambulance Crew</label>
+                  <label className="panel-title mb-2"><span className="material-symbols-outlined">ambulance</span>Your Ambulance Crew</label>
                   <p className="text-body-sm text-on-surface-variant">{d.ambulance.carrier ?? "108 City EMS Fleet"}</p>
                   <p className="text-body-md font-bold mt-1">{d.ambulance.driverName ?? "On-duty paramedic"}</p>
                   {d.ambulance.driverPhone && (

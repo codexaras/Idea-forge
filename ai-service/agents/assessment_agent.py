@@ -1,5 +1,6 @@
 """Assessment agent: Gemini triage with deterministic rule fallback."""
 import logging
+import re
 from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ValidationError, field_validator
@@ -16,6 +17,16 @@ class AssessmentResult(BaseModel):
     severity: str
     emergency_category: str
     required_resources: list[str] = []
+    patients_count: int = 1
+
+    @field_validator("patients_count", mode="before")
+    @classmethod
+    def _cnt(cls, v):
+        try:
+            n = int(float(v))
+            return max(1, min(n, 10))
+        except (TypeError, ValueError):
+            return 1
 
     @field_validator("severity")
     @classmethod
@@ -38,6 +49,22 @@ HIGH_KEYWORDS = [
 MEDIUM_KEYWORDS = [
     "fever", "vomit", "dehydra", "pain", "dizzy", "faint", "allergic", "cut", "sprain",
 ]
+
+
+WORD_NUMBERS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "do": 2, "teen": 3, "char": 4, "panch": 5, "दो": 2, "तीन": 3, "चार": 4, "पांच": 5}
+
+
+def detect_patients_count(text: str) -> int:
+    t = text.lower()
+    m = re.search(r"(\d+)\s*(patients|people|persons|log|लोग|injured|victims|casualt)", t)
+    if m:
+        return max(1, min(int(m.group(1)), 10))
+    for word, n in WORD_NUMBERS.items():
+        if re.search(rf"{word}\s*(patients|people|persons|log|लोग|injured|victims)", t):
+            return n
+    if re.search(r"multiple (people|patients|injured)|mass casualty|many (people|injured)|sab log|कई लोग", t):
+        return 3
+    return 1
 
 
 def rule_based_assessment(symptoms: str, age: int, existing_conditions: Optional[str]) -> AssessmentResult:
@@ -78,7 +105,7 @@ def rule_based_assessment(symptoms: str, age: int, existing_conditions: Optional
 
     if severity in ("HIGH", "CRITICAL") and "icu_bed" not in resources:
         resources.insert(0, "icu_bed")
-    return AssessmentResult(severity=severity, emergency_category=category, required_resources=resources)
+    return AssessmentResult(severity=severity, emergency_category=category, required_resources=resources, patients_count=detect_patients_count(text))
 
 
 async def assess_patient(symptoms: str, age: int, existing_conditions: Optional[str]) -> Dict[str, Any]:

@@ -48,7 +48,7 @@ export default function Landing() {
       <nav className="fixed top-0 w-full h-16 bg-surface/60 backdrop-blur-lg flex items-center justify-between px-4 sm:px-8 z-50 border-b border-white/10">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-primary mso-fill">emergency</span>
-          <span className="text-headline-md font-black text-primary tracking-tighter">PulseDispatch AI</span>
+          <span className="font-display text-headline-md font-bold text-primary tracking-tight">PulseDispatch<span className="text-on-surface-variant/60"> AI</span></span>
         </div>
         <div className="flex items-center gap-4">
           <Link href="/dashboard" className="text-label-md uppercase font-bold text-on-surface-variant hover:text-primary transition-all hidden sm:block">
@@ -75,7 +75,7 @@ export default function Landing() {
             </span>
             <span className="text-label-md uppercase tracking-widest font-bold">System Online · Autonomous Dispatch</span>
           </div>
-          <h1 className="text-display-lg md:text-[64px] md:leading-[1.1] font-black tracking-tight text-on-background max-w-4xl">
+          <h1 className="font-display text-display-lg md:text-[64px] md:leading-[1.06] font-bold tracking-tight text-on-background max-w-4xl">
             AI-Powered <span className="text-primary">Emergency Response</span> System
           </h1>
           <p className="text-body-lg text-on-surface-variant max-w-2xl mx-auto mt-6">
@@ -106,7 +106,7 @@ export default function Landing() {
               ["Live", "Hospitals Anywhere", "text-primary"],
             ].map(([v, l, c]) => (
               <div key={l} className="glass-card p-4 rounded-2xl text-left">
-                <div className={`font-bold text-headline-md ${c}`}>{v}</div>
+                <div className={`num font-bold text-headline-md ${c}`}>{v}</div>
                 <div className="text-on-surface-variant text-label-md uppercase">{l}</div>
               </div>
             ))}
@@ -140,7 +140,7 @@ export default function Landing() {
         <section className="py-16 bg-surface-container-low px-4">
           <div className="max-w-7xl mx-auto">
             <div className="text-center mb-12">
-              <h2 className="text-headline-lg font-extrabold text-on-surface mb-2">The Pulse Workflow</h2>
+              <h2 className="font-display text-headline-lg font-bold text-on-surface mb-2 tracking-tight">The Pulse Workflow</h2>
               <p className="text-body-md text-on-surface-variant">
                 Intelligent coordination from the first signal to the final destination.
               </p>
@@ -166,7 +166,7 @@ export default function Landing() {
       <footer className="bg-surface-container-lowest py-10 px-4">
         <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center gap-4">
           <div>
-            <span className="text-headline-md font-black text-primary">PulseDispatch AI</span>
+            <span className="font-display text-headline-md font-bold text-primary tracking-tight">PulseDispatch AI</span>
             <p className="text-on-surface-variant text-label-md uppercase mt-1">
               AAIPS1 Hackathon build · Not a certified medical device
             </p>

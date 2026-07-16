@@ -91,7 +91,7 @@ export default function NotificationCenter() {
       <div className="fixed top-20 right-4 z-[110] space-y-2 w-80 pointer-events-none">
         {toasts.map((t) => (
           <div key={t.id} className="glass-panel rounded-xl p-4 border-l-4 border-l-primary animate-[slideIn_.3s_ease]">
-            <p className="text-body-sm font-bold text-on-surface">🚑 {t.title}</p>
+            <p className="text-body-sm font-bold text-on-surface flex items-center gap-1.5"><span className="material-symbols-outlined text-primary" style={{ fontSize: 16 }}>emergency_share</span>{t.title}</p>
             <p className="text-body-sm text-on-surface-variant">{t.body}</p>
           </div>
         ))}

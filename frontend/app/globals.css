@@ -82,7 +82,141 @@ body {
 .pin-ambulance { border-color: #ffb690; box-shadow: 0 0 14px rgba(236, 106, 6, 0.7); animation: pin-pulse 1.6s infinite; }
 .pin-patient { border-color: #ff5451; }
 .pin-hospital { border-color: #4edea3; box-shadow: 0 0 12px rgba(78, 222, 163, 0.4); }
-@keyframes pin-pulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.15); }
+@keyframes 
+/* ===================== PREMIUM DESIGN SYSTEM PASS ===================== */
+.font-display {
+  font-family: "Space Grotesk", "Inter", sans-serif;
+  letter-spacing: -0.02em;
 }
+.num {
+  font-family: "Space Grotesk", "Inter", sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+.panel-title {
+  font-size: 11px;
+  line-height: 16px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-weight: 600;
+  color: #8fa3bd;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.panel-title .material-symbols-outlined {
+  font-size: 16px;
+}
+.panel-title::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12), transparent);
+}
+.hairline {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.mono-id {
+  font-family: "Space Grotesk", monospace;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+/* -------- premium map markers -------- */
+.map-pin {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(180deg, #16283f 0%, #0a1a2e 100%);
+  border: 1.5px solid;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+.map-pin::before {
+  content: "";
+  position: absolute;
+  bottom: -5px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  border-color: inherit;
+  transform: translateX(-50%) rotate(45deg);
+  border-radius: 0 0 3px 0;
+}
+.map-pin .material-symbols-outlined {
+  font-size: 20px;
+  font-variation-settings: "FILL" 1, "wght" 500, "GRAD" 0, "opsz" 24;
+  position: relative;
+  z-index: 1;
+}
+.map-pin--ambulance { border-color: #ffb690; color: #ffb690; }
+.map-pin--ambulance::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 182, 144, 0.55);
+  animation: pin-ring 1.8s ease-out infinite;
+}
+.map-pin--patient { border-color: #ff5451; color: #ff8a85; }
+.map-pin--patient::after {
+  content: "";
+  position: absolute;
+  inset: -7px;
+  border-radius: 16px;
+  border: 1.5px solid rgba(255, 84, 81, 0.45);
+  animation: pin-ring 2.4s ease-out infinite;
+}
+.map-pin--hospital { border-color: #4edea3; color: #4edea3; }
+.map-pin--dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+}
+.map-pin--dot .material-symbols-outlined { font-size: 14px; }
+.map-pin--open { border-color: rgba(78, 222, 163, 0.8); color: #4edea3; }
+.map-pin--full { border-color: rgba(140, 150, 165, 0.5); color: #8c96a5; opacity: 0.75; }
+.map-pin--manual { border-color: #ec6a06; color: #ffb690; }
+@keyframes pin-ring {
+  0% { transform: scale(0.85); opacity: 1; }
+  100% { transform: scale(1.5); opacity: 0; }
+}
+
+/* -------- premium mic button -------- */
+.mic-btn {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(120% 120% at 30% 25%, #ff6a5f 0%, #e8443c 45%, #b91a24 100%);
+  box-shadow: 0 18px 44px rgba(233, 68, 60, 0.35), inset 0 2px 2px rgba(255, 255, 255, 0.35), inset 0 -10px 22px rgba(0, 0, 0, 0.3);
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+  color: #fff;
+}
+.mic-btn:hover { transform: translateY(-2px); box-shadow: 0 22px 52px rgba(233, 68, 60, 0.45), inset 0 2px 2px rgba(255, 255, 255, 0.35); }
+.mic-btn:active { transform: scale(0.96); }
+.mic-ring {
+  position: absolute;
+  inset: -14px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 106, 95, 0.35);
+}
+.mic-ring--2 { inset: -28px; border-color: rgba(255, 106, 95, 0.16); }
+.mic-btn--rec::before, .mic-btn--rec::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid rgba(255, 106, 95, 0.5);
+  animation: pin-ring 1.6s ease-out infinite;
+}
+.mic-btn--rec::after { animation-delay: 0.8s; }

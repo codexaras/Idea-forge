@@ -30,6 +30,7 @@ class AmbulanceCandidate(BaseModel):
     latitude: float
     longitude: float
     equipment: List[str] = []
+    unit_type: str = "BLS"
     carrier: Optional[str] = None
     driver_name: Optional[str] = None
     driver_phone: Optional[str] = None

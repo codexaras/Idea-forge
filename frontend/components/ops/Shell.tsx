@@ -16,7 +16,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     <div className="min-h-screen bg-base">
       <aside className="h-screen w-64 fixed left-0 top-0 bg-surface/80 backdrop-blur-xl border-r border-white/10 shadow-xl flex-col py-6 z-50 hidden lg:flex">
         <div className="px-6 mb-8">
-          <h1 className="text-headline-md font-bold text-primary">PulseDispatch AI</h1>
+          <h1 className="font-display text-headline-md font-bold text-primary tracking-tight">PulseDispatch<span className="text-on-surface-variant/60"> AI</span></h1>
           <p className="text-on-surface-variant text-[10px] tracking-widest uppercase mt-1 font-semibold">
             Emergency Ops Center
           </p>
@@ -56,12 +56,19 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
 
       <header className="fixed top-0 right-0 w-full lg:w-[calc(100%-16rem)] h-16 bg-surface/60 backdrop-blur-lg border-b border-white/10 flex items-center justify-between px-4 z-40">
         <div className="flex items-center gap-6">
-          <span className="lg:hidden text-headline-md font-bold text-primary">PulseDispatch AI</span>
+          <span className="lg:hidden font-display text-headline-md font-bold text-primary tracking-tight">PulseDispatch</span>
           <span className="hidden lg:block text-label-md uppercase text-primary border-b-2 border-primary pb-1 font-bold">
             {title ?? "Active Alerts"}
           </span>
         </div>
         <div className="flex items-center gap-3">
+          <Link
+            href="/hospital"
+            className={`px-4 py-1.5 font-bold rounded-full text-body-sm transition-all flex items-center gap-2 border ${pathname === "/hospital" ? "bg-secondary-container text-on-secondary-container border-transparent" : "border-secondary/40 text-secondary hover:bg-secondary/10"}`}
+          >
+            <span className="material-symbols-outlined text-[18px]">local_hospital</span>
+            Hospital Command
+          </Link>
           <Link
             href="/"
             className="px-4 py-1.5 bg-primary-container text-on-primary-container font-bold rounded-full text-body-sm hover:brightness-110 transition-all flex items-center gap-2"

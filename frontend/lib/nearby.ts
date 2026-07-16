@@ -28,6 +28,7 @@ export interface NearbyHospital {
 export interface SimAmbulance {
   id: string;
   vehicle_no: string;
+  unit_type: string; // ALS-CARDIAC | ALS | TRAUMA | BLS
   status: "AVAILABLE" | "OFFLINE";
   latitude: number;
   longitude: number;
@@ -36,6 +37,14 @@ export interface SimAmbulance {
   driver_name: string;
   driver_phone: string;
 }
+
+/** Real ambulance classes with the instruments each carries. */
+const UNIT_CLASSES = [
+  { unit_type: "ALS-CARDIAC", equipment: ["defibrillator", "ecg", "oxygen", "ventilator", "stretcher", "cardiac_drugs"] },
+  { unit_type: "ALS", equipment: ["defibrillator", "oxygen", "ventilator", "stretcher", "iv_kit"] },
+  { unit_type: "TRAUMA", equipment: ["trauma_kit", "oxygen", "stretcher", "splints", "burn_kit"] },
+  { unit_type: "BLS", equipment: ["oxygen", "first_aid", "stretcher"] },
+];
 
 const SPECS = ["cardiac", "trauma", "stroke", "pediatric", "burn"];
 const DRIVER_NAMES = ["Ravi Kumar", "Suresh Reddy", "Amit Sharma", "Vijay Singh", "Mohammed Irfan", "Praveen Rao", "Anil Yadav", "Karthik Nair", "Sanjay Patil", "Deepak Verma"];
@@ -107,17 +116,19 @@ function buildHospital(
   const care_level = classifyCareLevel(name, liveHints, rand);
   const available = care_level === "BASIC" ? rand() < 0.6 : rand() < 0.9;
 
-  // Services: live data first, estimation only as fallback
-  let specializations = deriveLiveSpecs(name, liveHints);
-  let services_source: "live" | "estimated" = specializations.length > 0 ? "live" : "estimated";
-  if (specializations.length === 0) {
-    if (care_level === "ADVANCED") {
-      specializations = SPECS.filter(() => rand() < 0.6);
-      if (specializations.length < 2) specializations = ["cardiac", "trauma"];
-    } else if (care_level === "GENERAL") {
-      specializations = SPECS.filter(() => rand() < 0.3);
-    }
-    // BASIC clinics get NO emergency specializations
+  // Services: live data first, then capability floor by facility class.
+  const liveSpecs = deriveLiveSpecs(name, liveHints);
+  const services_source: "live" | "estimated" = liveSpecs.length > 0 ? "live" : "estimated";
+  let specializations: string[] = [];
+  if (care_level === "ADVANCED") {
+    // A real multi-speciality / institute-class hospital handles the major
+    // emergency lines — this is the capability floor that guarantees correct
+    // problem->hospital categorisation.
+    specializations = Array.from(new Set([...liveSpecs, "cardiac", "trauma", "stroke", ...(rand() < 0.5 ? ["pediatric"] : []), ...(rand() < 0.25 ? ["burn"] : [])]));
+  } else if (care_level === "GENERAL") {
+    specializations = Array.from(new Set([...liveSpecs, "trauma", ...(rand() < 0.35 ? ["stroke"] : []), ...(rand() < 0.25 ? ["cardiac"] : [])]));
+  } else {
+    specializations = []; // BASIC clinics: no emergency specialities
   }
 
   return {
@@ -233,51 +244,61 @@ export async function fetchNearbyHospitals(lat: number, lon: number, radiusKm = 
   if (hospitals.length === 0) hospitals = syntheticHospitals(lat, lon);
   hospitals = hospitals.sort((a, b) => a.distance_km - b.distance_km).slice(0, 12);
 
-  // DEMO SAFETY NET: a city never has zero open hospitals. Guarantee at least
-  // two non-basic hospitals are accepting patients so dispatch always works.
-  const openFull = hospitals.filter((h) => h.available && h.care_level !== "BASIC");
-  if (openFull.length < 2) {
-    let fixed = openFull.length;
-    for (const h of hospitals) {
-      if (fixed >= 2) break;
-      if (h.care_level !== "BASIC" && !h.available) {
-        h.available = true;
-        h.general_beds_available = 5 + Math.floor(Math.random() * 12);
-        h.icu_beds_available = 1 + Math.floor(Math.random() * 4);
-        h.ventilators_available = 1 + Math.floor(Math.random() * 2);
-        h.emergency_doctors = 2 + Math.floor(Math.random() * 5);
-        fixed++;
-      }
+  // CAPABILITY GUARANTEE: every service area must contain at least one
+  // ADVANCED (full-capability) hospital — mirror of real referral networks.
+  if (!hospitals.some((h) => h.care_level === "ADVANCED")) {
+    const g = hospitals.find((h) => h.care_level === "GENERAL") ?? hospitals[0];
+    if (g) {
+      g.care_level = "ADVANCED";
+      g.specializations = Array.from(new Set([...g.specializations, "cardiac", "trauma", "stroke"]));
     }
-    // Edge case: area only has clinics — promote the nearest one to a
-    // functioning general hospital so the flow still completes.
-    if (fixed === 0 && hospitals.length > 0) {
-      const h = hospitals[0];
-      h.available = true;
-      h.care_level = "GENERAL";
-      h.general_beds_available = 6;
-      h.icu_beds_available = 2;
-      h.ventilators_available = 1;
-      h.emergency_doctors = 3;
-    }
+  }
+
+  // DEMO SAFETY NET: guarantee at least two open non-basic hospitals and at
+  // least one open ADVANCED hospital — prefer opening ADVANCED ones first.
+  const openHospital = (h: NearbyHospital) => {
+    h.available = true;
+    h.general_beds_available = Math.max(h.general_beds_available, 5 + Math.floor(Math.random() * 12));
+    h.icu_beds_available = Math.max(h.icu_beds_available, 1 + Math.floor(Math.random() * 4));
+    h.ventilators_available = Math.max(h.ventilators_available, 1 + Math.floor(Math.random() * 2));
+    h.emergency_doctors = Math.max(h.emergency_doctors, 2 + Math.floor(Math.random() * 5));
+  };
+  const rankAdvFirst = (a: NearbyHospital, b: NearbyHospital) =>
+    (a.care_level === "ADVANCED" ? 0 : 1) - (b.care_level === "ADVANCED" ? 0 : 1) || a.distance_km - b.distance_km;
+
+  if (!hospitals.some((h) => h.care_level === "ADVANCED" && h.available)) {
+    const adv = hospitals.filter((h) => h.care_level === "ADVANCED").sort((a, b) => a.distance_km - b.distance_km)[0];
+    if (adv) openHospital(adv);
+  }
+  let open = hospitals.filter((h) => h.available && h.care_level !== "BASIC").length;
+  for (const h of [...hospitals].sort(rankAdvFirst)) {
+    if (open >= 2) break;
+    if (h.care_level !== "BASIC" && !h.available) { openHospital(h); open++; }
+  }
+  if (open === 0 && hospitals.length > 0) {
+    const h = hospitals[0];
+    h.care_level = "ADVANCED";
+    h.specializations = ["cardiac", "trauma", "stroke"];
+    openHospital(h);
   }
   return hospitals;
 }
 
 /** Simulated city fleet positioned around the incident (no public fleet API exists). */
-export function generateAmbulances(lat: number, lon: number, count = 7): SimAmbulance[] {
+export function generateAmbulances(lat: number, lon: number, count = 8): SimAmbulance[] {
   const rand = seededRand(`fleet-${lat.toFixed(2)}-${lon.toFixed(2)}`);
-  const eq = ["oxygen", "defibrillator", "ventilator", "first_aid"];
   return Array.from({ length: count }, (_, i) => {
     const angle = rand() * Math.PI * 2;
     const distKm = 0.8 + rand() * 5;
+    const cls = UNIT_CLASSES[i % UNIT_CLASSES.length];
     return {
       id: `amb-${i + 1}`,
       vehicle_no: `AMB-${101 + i}`,
-      status: rand() < 0.8 ? "AVAILABLE" : "OFFLINE",
+      unit_type: cls.unit_type,
+      status: rand() < 0.85 ? "AVAILABLE" : "OFFLINE",
       latitude: lat + (distKm / 111) * Math.cos(angle),
       longitude: lon + (distKm / (111 * Math.cos((lat * Math.PI) / 180))) * Math.sin(angle),
-      equipment: ["stretcher", ...eq.filter(() => rand() < 0.5)],
+      equipment: [...cls.equipment],
       carrier: "108 City EMS Fleet",
       ...driverFor(rand),
     } as SimAmbulance;
@@ -298,10 +319,11 @@ export function hospitalAmbulances(hospitals: NearbyHospital[]): SimAmbulance[] 
       return {
         id: `hamb-${i + 1}`,
         vehicle_no: `H-AMB ${h.name.split(" ").slice(0, 2).join(" ").toUpperCase().slice(0, 18)}`,
+        unit_type: "ALS-H",
         status: "AVAILABLE" as const,
         latitude: h.latitude,
         longitude: h.longitude,
-        equipment: ["stretcher", "oxygen", "defibrillator", "ventilator"],
+        equipment: ["stretcher", "oxygen", "defibrillator", "ventilator", "ecg", "trauma_kit", "iv_kit"],
         carrier: `${h.name} Ambulance Service`,
         ...driverFor(rand),
       };

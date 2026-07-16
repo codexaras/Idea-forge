@@ -258,23 +258,24 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
 
       {phase === "idle" || phase === "error" ? (
         <>
-          <button
-            onClick={startRecording}
-            className="h-36 w-36 rounded-full bg-primary-container text-on-primary-container emergency-glow hover:brightness-110 active:scale-95 transition flex items-center justify-center"
-            aria-label="Start emergency voice recording"
-          >
-            <span className="material-symbols-outlined mso-fill" style={{ fontSize: 60 }}>mic</span>
-          </button>
+          <div className="relative py-3">
+            <span className="mic-ring" />
+            <span className="mic-ring mic-ring--2" />
+            <button onClick={startRecording} className="mic-btn" aria-label="Start emergency voice recording">
+              <span className="material-symbols-outlined mso-fill" style={{ fontSize: 52 }}>mic</span>
+            </button>
+          </div>
           <div>
-            <p className="text-headline-md font-bold text-on-surface">Tap and speak — any language</p>
+            <p className="font-display text-headline-md font-bold text-on-surface tracking-tight">Tap and speak — any language</p>
             <p className="text-body-sm text-on-surface-variant mt-1 max-w-md">
               Say what happened and who the patient is. Stop speaking for 2 seconds — the ambulance dispatches automatically.
             </p>
           </div>
-          <div className="flex items-center gap-3 flex-wrap justify-center">
-            <span className="text-label-md uppercase font-bold text-secondary">🌐 auto language</span>
-            <span className={`text-label-md uppercase font-bold ${locReady ? "text-secondary" : "text-tertiary"}`}>
-              {locReady ? "📍 location locked" : "📍 locating…"}
+          <div className="flex items-center gap-4 flex-wrap justify-center text-[11px] uppercase tracking-[0.14em] font-semibold">
+            <span className="flex items-center gap-1.5 text-secondary"><span className="material-symbols-outlined" style={{ fontSize: 15 }}>translate</span>Auto language</span>
+            <span className={`flex items-center gap-1.5 ${locReady ? "text-secondary" : "text-tertiary"}`}>
+              <span className="material-symbols-outlined" style={{ fontSize: 15 }}>{locReady ? "my_location" : "location_searching"}</span>
+              {locReady ? "Location locked" : "Locating…"}
             </span>
           </div>
           {error && (
@@ -296,20 +297,18 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
             onClick={startRecording}
             className="text-label-md uppercase font-bold text-on-surface-variant border border-white/10 rounded-full px-4 py-2 hover:bg-white/5 transition"
           >
-            🎙 Speak again
+            Speak again
           </button>
         </>
       ) : phase === "recording" ? (
         <>
-          <button
-            onClick={stopRecording}
-            className="h-36 w-36 rounded-full bg-primary-container text-on-primary-container status-pulse flex items-center justify-center"
-            aria-label="Stop recording and dispatch"
-          >
-            <span className="material-symbols-outlined mso-fill" style={{ fontSize: 52 }}>stop</span>
-          </button>
+          <div className="relative py-3">
+            <button onClick={stopRecording} className="mic-btn mic-btn--rec" aria-label="Stop recording and dispatch">
+              <span className="material-symbols-outlined mso-fill" style={{ fontSize: 46 }}>graphic_eq</span>
+            </button>
+          </div>
           <div>
-            <p className="text-headline-md font-bold text-primary">Listening… {seconds}s</p>
+            <p className="font-display text-headline-md font-bold text-primary tracking-tight">Listening <span className="num">{seconds}s</span></p>
             <p className="text-body-sm text-on-surface-variant mt-1">
               Your words appear above. Go silent for 2s → auto-dispatch. Or tap to dispatch now.
             </p>
@@ -320,8 +319,8 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
           Autonomous dispatch in progress
         </p>
       )}
-      <p className="text-label-md uppercase tracking-widest text-on-surface-variant/50">
-        🌐 any language · 📍 GPS auto-shared · 🩺 records attach only when it is you · hackathon demo
+      <p className="text-[10px] uppercase tracking-[0.16em] text-on-surface-variant/45">
+        Any language · GPS auto-shared · records attach only when it is you · demo build
       </p>
     </div>
   );

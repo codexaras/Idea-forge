@@ -1,7 +1,7 @@
 """LangGraph nodes for the dispatch workflow."""
 import logging
 
-from agents.ambulance_agent import select_ambulance
+from agents.ambulance_agent import select_ambulances
 from agents.assessment_agent import assess_patient
 from agents.hospital_agent import select_hospital
 from graph.state import DispatchState
@@ -19,6 +19,7 @@ async def assessment_node(state: DispatchState) -> DispatchState:
         state["severity"] = result["severity"]
         state["emergency_category"] = result["emergency_category"]
         state["required_resources"] = result["required_resources"]
+        state["patients_count"] = result.get("patients_count", 1)
         state["assessment_source"] = result["source"]
 
         # Resolve coordinates if missing
@@ -48,13 +49,17 @@ async def hospital_matching_node(state: DispatchState) -> DispatchState:
 
 
 async def ambulance_matching_node(state: DispatchState) -> DispatchState:
-    ambulance, error = select_ambulance(
+    units, error, needed_eq = select_ambulances(
         state.get("ambulances", []),
         state["patient_latitude"],
         state["patient_longitude"],
         state.get("severity", "MEDIUM"),
+        state.get("required_resources", []),
+        state.get("patients_count", 1),
     )
-    state["selected_ambulance"] = ambulance
+    state["selected_ambulance"] = units[0] if units else None
+    state["backup_units"] = units[1:]
+    state["needed_equipment"] = needed_eq
     state["ambulance_error"] = error
     return state
 
@@ -81,6 +86,7 @@ async def dispatcher_node(state: DispatchState) -> DispatchState:
         "severity": state.get("severity"),
         "emergency_category": state.get("emergency_category"),
         "ambulance": state.get("selected_ambulance"),
+        "additional_units": state.get("backup_units", []),
         "hospital": state.get("selected_hospital"),
         "route_to_patient": state.get("route_to_patient"),
         "route_to_hospital": state.get("route_to_hospital"),

@@ -8,7 +8,8 @@ object, no markdown, in exactly this shape:
 {
   "severity": "LOW" | "MEDIUM" | "HIGH" | "CRITICAL",
   "emergency_category": "<short category, e.g. 'Possible cardiac emergency'>",
-  "required_resources": ["<zero or more of: icu_bed, ventilator, general_bed, cardiac, trauma, stroke, pediatric, burn, oxygen, defibrillator>"]
+  "required_resources": ["<zero or more of: icu_bed, ventilator, general_bed, cardiac, trauma, stroke, pediatric, burn, oxygen, defibrillator>"],
+  "patients_count": <number of patients involved, 1 unless the text clearly indicates more (e.g. road accident with several injured)>
 }
 
 Rules:
