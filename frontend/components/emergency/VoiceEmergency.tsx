@@ -6,16 +6,6 @@ import { useRouter } from "next/navigation";
 type Phase = "idle" | "recording" | "review" | "processing" | "error";
 const MAX_SECONDS = 30;
 
-const LANGS = [
-  { code: "", label: "Auto" },
-  { code: "en-IN", label: "English" },
-  { code: "hi-IN", label: "हिन्दी" },
-  { code: "te-IN", label: "తెలుగు" },
-  { code: "ta-IN", label: "தமிழ்" },
-  { code: "kn-IN", label: "ಕನ್ನಡ" },
-  { code: "mr-IN", label: "मराठी" },
-];
-
 interface SR {
   lang: string; continuous: boolean; interimResults: boolean;
   onresult: (e: { results: ArrayLike<{ 0: { transcript: string }; isFinal: boolean }> }) => void;
@@ -29,22 +19,23 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
   const [error, setError] = useState<string | null>(null);
   const [liveText, setLiveText] = useState("");
   const [agentStep, setAgentStep] = useState("");
-  const [lang, setLang] = useState("");
 
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const gpsRef = useRef<{ lat: number; lon: number } | null>(null);
   const transcriptRef = useRef("");
+  const liveTextRef = useRef("");
   const recognitionRef = useRef<SR | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const mimeRef = useRef("audio/webm");
   const lastSpeechRef = useRef(0);
-  const liveTextRef = useRef("");
   const autoSubmitRef = useRef(false);
   const silenceTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const langRef = useRef("");
+  const langSwitchedRef = useRef(false);
+  const recordStartRef = useRef(0);
 
   useEffect(() => {
-    // Own GPS as fallback if the parent didn't supply a location
     navigator.geolocation?.getCurrentPosition(
       (pos) => { gpsRef.current = { lat: pos.coords.latitude, lon: pos.coords.longitude }; },
       () => undefined,
@@ -60,10 +51,37 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
     return coords ?? gpsRef.current;
   }
 
+  function startRecognition(langCode: string) {
+    try { recognitionRef.current?.stop(); } catch { /* ignore */ }
+    try {
+      const w = window as unknown as { webkitSpeechRecognition?: new () => SR };
+      if (!w.webkitSpeechRecognition) return;
+      const sr = new w.webkitSpeechRecognition();
+      sr.lang = langCode;
+      sr.continuous = true;
+      sr.interimResults = true;
+      sr.onresult = (e) => {
+        let finalT = "", interimT = "";
+        for (let i = 0; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalT += r[0].transcript + " ";
+          else interimT += r[0].transcript + " ";
+        }
+        transcriptRef.current = finalT.trim();
+        liveTextRef.current = (finalT + interimT).trim();
+        setLiveText(liveTextRef.current);
+        lastSpeechRef.current = Date.now();
+      };
+      sr.start();
+      recognitionRef.current = sr;
+    } catch { /* live preview is optional */ }
+  }
+
   async function startRecording() {
     setError(null);
     setLiveText("");
     transcriptRef.current = "";
+    liveTextRef.current = "";
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mimeType = MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "";
@@ -83,30 +101,13 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
       rec.start();
       mediaRef.current = rec;
 
-      // LIVE transcript — this is the fast path (text beats audio upload by seconds)
-      try {
-        const w = window as unknown as { webkitSpeechRecognition?: new () => SR };
-        if (w.webkitSpeechRecognition) {
-          const sr = new w.webkitSpeechRecognition();
-          sr.lang = lang || navigator.language || "en-US";
-          sr.continuous = true;
-          sr.interimResults = true;
-          sr.onresult = (e) => {
-            let finalT = "", interimT = "";
-            for (let i = 0; i < e.results.length; i++) {
-              const r = e.results[i];
-              if (r.isFinal) finalT += r[0].transcript + " ";
-              else interimT += r[0].transcript + " ";
-            }
-            transcriptRef.current = finalT.trim();
-            liveTextRef.current = (finalT + interimT).trim();
-            setLiveText(liveTextRef.current);
-            lastSpeechRef.current = Date.now();
-          };
-          sr.start();
-          recognitionRef.current = sr;
-        }
-      } catch { /* optional */ }
+      // LIVE transcript — AUTO language: start with the device language and
+      // hot-swap English<->Hindi if nothing is being understood. Any other
+      // language is handled by the Gemini audio path automatically.
+      langRef.current = navigator.language || "en-IN";
+      langSwitchedRef.current = false;
+      recordStartRef.current = Date.now();
+      startRecognition(langRef.current);
 
       setSeconds(0);
       setPhase("recording");
@@ -120,6 +121,18 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
       }, 1000);
       // AUTO-DISPATCH: 2s of silence after speaking -> dispatch, no click needed
       silenceTimerRef.current = setInterval(() => {
+        // AUTO LANGUAGE: speech happening but zero words after 3.5s -> swap engine
+        if (
+          !langSwitchedRef.current &&
+          liveTextRef.current.trim().length === 0 &&
+          Date.now() - recordStartRef.current > 3500
+        ) {
+          langSwitchedRef.current = true;
+          const alt = langRef.current.toLowerCase().startsWith("hi") ? "en-IN" : "hi-IN";
+          langRef.current = alt;
+          startRecognition(alt);
+        }
+        // AUTO-DISPATCH: 2s of silence after speaking -> dispatch, no click needed
         if (
           lastSpeechRef.current > 0 &&
           (transcriptRef.current || liveTextRef.current).trim().length >= 8 &&
@@ -140,7 +153,7 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
     if (silenceTimerRef.current) clearInterval(silenceTimerRef.current);
     try { recognitionRef.current?.stop(); } catch { /* ignore */ }
     if (mediaRef.current && mediaRef.current.state !== "inactive") {
-      mediaRef.current.stop(); // onstop -> review phase
+      mediaRef.current.stop(); // onstop decides: dispatch or review
     } else {
       setPhase("review");
     }
@@ -156,10 +169,9 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
     try {
       let payload: Record<string, unknown>;
       if (transcript.length >= 8) {
-        // FAST PATH — transcript only, no audio upload. ~2-3s total understanding.
-        payload = { transcript, latitude: loc?.lat ?? null, longitude: loc?.lon ?? null };
+        // FAST PATH — transcript only, ~2-3s total understanding.
+        payload = { transcript, latitude: loc?.lat ?? null, longitude: loc?.lon ?? null, profileId: localStorage.getItem("pd_profile_id") };
       } else {
-        // Fallback: audio understanding (unsupported browsers / unclear speech)
         setAgentStep("Analyzing audio…");
         const blob = new Blob(chunksRef.current, { type: mimeType });
         const audioBase64 = await new Promise<string>((resolve, reject) => {
@@ -168,7 +180,7 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
           fr.onerror = reject;
           fr.readAsDataURL(blob);
         });
-        payload = { audioBase64, mimeType: mimeType.split(";")[0], transcript: transcript || undefined, latitude: loc?.lat ?? null, longitude: loc?.lon ?? null };
+        payload = { audioBase64, mimeType: mimeType.split(";")[0], transcript: transcript || undefined, latitude: loc?.lat ?? null, longitude: loc?.lon ?? null, profileId: localStorage.getItem("pd_profile_id") };
       }
 
       const stepTicker = setInterval(() => {
@@ -208,7 +220,6 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
 
   return (
     <div className="glass-panel flex flex-col items-center gap-5 rounded-2xl p-8 text-center">
-      {/* Live transcript chat */}
       {(liveText || phase === "processing" || phase === "review") && (
         <div className="w-full space-y-2 text-left">
           {(liveText || phase === "review") && (
@@ -260,15 +271,8 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
               Say what happened and who the patient is. Stop speaking for 2 seconds — the ambulance dispatches automatically.
             </p>
           </div>
-          <div className="flex items-center gap-2 flex-wrap justify-center">
-            <span className="text-label-md uppercase text-on-surface-variant">Speech language:</span>
-            <select
-              value={lang}
-              onChange={(e) => setLang(e.target.value)}
-              className="bg-surface-container-low border border-white/10 rounded-full px-3 py-1 text-body-sm text-on-surface focus:outline-none focus:ring-1 focus:ring-primary"
-            >
-              {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-            </select>
+          <div className="flex items-center gap-3 flex-wrap justify-center">
+            <span className="text-label-md uppercase font-bold text-secondary">🌐 auto language</span>
             <span className={`text-label-md uppercase font-bold ${locReady ? "text-secondary" : "text-tertiary"}`}>
               {locReady ? "📍 location locked" : "📍 locating…"}
             </span>
@@ -317,7 +321,7 @@ export default function VoiceEmergency({ coords }: { coords?: { lat: number; lon
         </p>
       )}
       <p className="text-label-md uppercase tracking-widest text-on-surface-variant/50">
-        🌐 any language · 📍 GPS auto-shared · hackathon demo
+        🌐 any language · 📍 GPS auto-shared · 🩺 records attach only when it is you · hackathon demo
       </p>
     </div>
   );

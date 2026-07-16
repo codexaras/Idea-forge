@@ -34,6 +34,7 @@ class DispatchResponse(BaseModel):
 
 class VoiceIntakeResponse(BaseModel):
     patient_name: str = "Unknown"
+    for_self: bool = False
     age: Optional[int] = None
     symptoms: str
     existing_conditions: Optional[str] = None

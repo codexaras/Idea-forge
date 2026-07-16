@@ -1,13 +1,18 @@
 /**
  * Location-aware hospital & ambulance candidates for ANY location on Earth.
  * Hospitals: TomTom POI search (fast) -> Overpass/OSM fallback -> synthetic fallback.
- * Availability/beds: simulated per demo requirements (no public bed API exists),
- * re-randomized over time so every demo run looks alive.
+ * Services/specialties: derived from LIVE data (TomTom categories, OSM
+ * healthcare:speciality tags, official names) when present; estimated otherwise.
+ * Bed availability: simulated (no public bed API exists), reshuffled over time.
  */
+
+export type CareLevel = "ADVANCED" | "GENERAL" | "BASIC";
 
 export interface NearbyHospital {
   id: string;
   name: string;
+  care_level: CareLevel;
+  services_source: "live" | "estimated";
   address: string;
   latitude: number;
   longitude: number;
@@ -32,15 +37,8 @@ export interface SimAmbulance {
   driver_phone: string;
 }
 
-const DRIVER_NAMES = ["Ravi Kumar", "Suresh Reddy", "Amit Sharma", "Vijay Singh", "Mohammed Irfan", "Praveen Rao", "Anil Yadav", "Karthik Nair", "Sanjay Patil", "Deepak Verma"];
-
-function driverFor(rand: () => number) {
-  const name = DRIVER_NAMES[Math.floor(rand() * DRIVER_NAMES.length)];
-  const phone = `+91 9${String(Math.floor(rand() * 900000000) + 100000000)}`;
-  return { driver_name: name, driver_phone: phone };
-}
-
 const SPECS = ["cardiac", "trauma", "stroke", "pediatric", "burn"];
+const DRIVER_NAMES = ["Ravi Kumar", "Suresh Reddy", "Amit Sharma", "Vijay Singh", "Mohammed Irfan", "Praveen Rao", "Anil Yadav", "Karthik Nair", "Sanjay Patil", "Deepak Verma"];
 
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
   const R = 6371, dLat = ((lat2 - lat1) * Math.PI) / 180, dLon = ((lon2 - lon1) * Math.PI) / 180;
@@ -50,7 +48,7 @@ export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: numb
 
 /** Deterministic PRNG so a hospital keeps its status for ~10 min, then reshuffles. */
 function seededRand(seedStr: string) {
-  const bucket = Math.floor(Date.now() / 600_000); // 10-minute buckets
+  const bucket = Math.floor(Date.now() / 600_000);
   let h = 2166136261 ^ bucket;
   for (let i = 0; i < seedStr.length; i++) {
     h ^= seedStr.charCodeAt(i);
@@ -64,17 +62,78 @@ function seededRand(seedStr: string) {
   };
 }
 
-function simulateResources(id: string, name: string): Omit<NearbyHospital, "id" | "name" | "address" | "latitude" | "longitude" | "distance_km"> {
+function driverFor(rand: () => number) {
+  const name = DRIVER_NAMES[Math.floor(rand() * DRIVER_NAMES.length)];
+  const phone = `+91 9${String(Math.floor(rand() * 900000000) + 100000000)}`;
+  return { driver_name: name, driver_phone: phone };
+}
+
+/**
+ * Derive REAL services from live data: facility name + TomTom POI categories +
+ * OSM healthcare:speciality tags. Returns [] when nothing verifiable is found.
+ */
+function deriveLiveSpecs(name: string, liveHints: string[]): string[] {
+  const text = `${name} ${liveHints.join(" ")}`.toLowerCase();
+  const specs = new Set<string>();
+  if (/heart|cardiac|cardio/.test(text)) specs.add("cardiac");
+  if (/trauma|accident|ortho|fracture|casualty|emergency/.test(text)) specs.add("trauma");
+  if (/neuro|stroke|brain/.test(text)) specs.add("stroke");
+  if (/child|pediatric|paediatric|kids/.test(text)) specs.add("pediatric");
+  if (/burn/.test(text)) specs.add("burn");
+  return Array.from(specs);
+}
+
+/** Classify facility capability — a nursing home or small clinic must never be
+ *  treated as a cardiac/trauma-capable hospital. */
+function classifyCareLevel(name: string, liveHints: string[], rand: () => number): CareLevel {
+  const n = `${name} ${liveHints.join(" ")}`.toLowerCase();
+  if (/clinic|nursing|first aid|dispensary|care home|old age|maternity home|dental|eye |skin|physio|diagnostic|lab|pharmacy/.test(n)) return "BASIC";
+  if (/multi|super|speciality|specialty|institute|medical college|medical cent|trauma|heart|cardiac|apollo|fortis|aiims|nims|yashoda|osmania|general hospital|government hospital|emergency/.test(n)) return "ADVANCED";
+  if (/hospital/.test(n)) return rand() < 0.5 ? "ADVANCED" : "GENERAL";
+  return "GENERAL";
+}
+
+function buildHospital(
+  id: string,
+  name: string,
+  address: string,
+  hlat: number,
+  hlon: number,
+  plat: number,
+  plon: number,
+  liveHints: string[]
+): NearbyHospital {
   const rand = seededRand(id + name);
-  const available = rand() < 0.75;
-  const specializations = SPECS.filter(() => rand() < 0.45);
-  if (specializations.length === 0) specializations.push(SPECS[Math.floor(rand() * SPECS.length)]);
+  const care_level = classifyCareLevel(name, liveHints, rand);
+  const available = care_level === "BASIC" ? rand() < 0.6 : rand() < 0.9;
+
+  // Services: live data first, estimation only as fallback
+  let specializations = deriveLiveSpecs(name, liveHints);
+  let services_source: "live" | "estimated" = specializations.length > 0 ? "live" : "estimated";
+  if (specializations.length === 0) {
+    if (care_level === "ADVANCED") {
+      specializations = SPECS.filter(() => rand() < 0.6);
+      if (specializations.length < 2) specializations = ["cardiac", "trauma"];
+    } else if (care_level === "GENERAL") {
+      specializations = SPECS.filter(() => rand() < 0.3);
+    }
+    // BASIC clinics get NO emergency specializations
+  }
+
   return {
+    id,
+    name,
+    care_level,
+    services_source,
+    address,
+    latitude: hlat,
+    longitude: hlon,
+    distance_km: Math.round(haversineKm(plat, plon, hlat, hlon) * 10) / 10,
     available,
-    general_beds_available: available ? 1 + Math.floor(rand() * 20) : 0,
-    icu_beds_available: available ? Math.floor(rand() * 6) : 0,
-    ventilators_available: available ? Math.floor(rand() * 4) : 0,
-    emergency_doctors: available ? 1 + Math.floor(rand() * 8) : 0,
+    general_beds_available: available ? 1 + Math.floor(rand() * (care_level === "ADVANCED" ? 25 : care_level === "GENERAL" ? 12 : 4)) : 0,
+    icu_beds_available: available && care_level !== "BASIC" ? Math.floor(rand() * (care_level === "ADVANCED" ? 8 : 3)) : 0,
+    ventilators_available: available && care_level !== "BASIC" ? Math.floor(rand() * (care_level === "ADVANCED" ? 5 : 2)) : 0,
+    emergency_doctors: available ? 1 + Math.floor(rand() * (care_level === "ADVANCED" ? 10 : 4)) : 0,
     specializations,
   };
 }
@@ -88,15 +147,29 @@ async function tomtomHospitals(lat: number, lon: number, radiusM: number): Promi
   const res = await fetch(url, { signal: AbortSignal.timeout(6000), cache: "no-store" });
   if (!res.ok) throw new Error(`tomtom ${res.status}`);
   const data = await res.json();
-  return (data.results ?? []).map((r: { id: string; poi: { name?: string }; address?: { freeformAddress?: string }; position: { lat: number; lon: number } }) => ({
-    id: `tt-${r.id}`,
-    name: r.poi?.name ?? "Hospital",
-    address: r.address?.freeformAddress ?? "",
-    latitude: r.position.lat,
-    longitude: r.position.lon,
-    distance_km: Math.round(haversineKm(lat, lon, r.position.lat, r.position.lon) * 10) / 10,
-    ...simulateResources(`tt-${r.id}`, r.poi?.name ?? "h"),
-  }));
+  return (data.results ?? []).map(
+    (r: {
+      id: string;
+      poi: { name?: string; categories?: string[]; classifications?: { names?: { name?: string }[] }[] };
+      address?: { freeformAddress?: string };
+      position: { lat: number; lon: number };
+    }) => {
+      const hints = [
+        ...(r.poi?.categories ?? []),
+        ...(r.poi?.classifications ?? []).flatMap((c) => (c.names ?? []).map((n) => n.name ?? "")),
+      ];
+      return buildHospital(
+        `tt-${r.id}`,
+        r.poi?.name ?? "Hospital",
+        r.address?.freeformAddress ?? "",
+        r.position.lat,
+        r.position.lon,
+        lat,
+        lon,
+        hints
+      );
+    }
+  );
 }
 
 async function overpassHospitals(lat: number, lon: number, radiusM: number): Promise<NearbyHospital[]> {
@@ -116,16 +189,20 @@ async function overpassHospitals(lat: number, lon: number, radiusM: number): Pro
       const hlon = el.lon ?? el.center?.lon;
       if (hlat == null || hlon == null) return null;
       const name = el.tags?.name ?? el.tags?.["name:en"] ?? "Community Hospital";
-      const id = `osm-${el.id}`;
-      return {
-        id,
+      // LIVE OSM specialty + emergency tags
+      const hints: string[] = [];
+      if (el.tags?.["healthcare:speciality"]) hints.push(...el.tags["healthcare:speciality"].split(";"));
+      if (el.tags?.emergency === "yes") hints.push("emergency");
+      return buildHospital(
+        `osm-${el.id}`,
         name,
-        address: [el.tags?.["addr:street"], el.tags?.["addr:city"]].filter(Boolean).join(", ") || "Near incident location",
-        latitude: hlat,
-        longitude: hlon,
-        distance_km: Math.round(haversineKm(lat, lon, hlat, hlon) * 10) / 10,
-        ...simulateResources(id, name),
-      };
+        [el.tags?.["addr:street"], el.tags?.["addr:city"]].filter(Boolean).join(", ") || "Near incident location",
+        hlat,
+        hlon,
+        lat,
+        lon,
+        hints
+      );
     })
     .filter(Boolean) as NearbyHospital[];
 }
@@ -134,17 +211,9 @@ function syntheticHospitals(lat: number, lon: number): NearbyHospital[] {
   const names = ["City General Hospital", "St. Mary Medical Center", "Regional Trauma Center", "Sunrise Multi-Specialty", "Metro Emergency Hospital", "Unity Care Hospital"];
   return names.map((name, i) => {
     const rand = seededRand(name + i);
-    const dLat = (rand() - 0.5) * 0.09, dLon = (rand() - 0.5) * 0.09;
-    const hlat = lat + dLat, hlon = lon + dLon;
-    return {
-      id: `sim-${i}`,
-      name,
-      address: "Near incident location",
-      latitude: hlat,
-      longitude: hlon,
-      distance_km: Math.round(haversineKm(lat, lon, hlat, hlon) * 10) / 10,
-      ...simulateResources(`sim-${i}`, name),
-    };
+    const hlat = lat + (rand() - 0.5) * 0.09;
+    const hlon = lon + (rand() - 0.5) * 0.09;
+    return buildHospital(`sim-${i}`, name, "Near incident location", hlat, hlon, lat, lon, []);
   });
 }
 
@@ -162,13 +231,43 @@ export async function fetchNearbyHospitals(lat: number, lon: number, radiusKm = 
     } catch { /* fall through */ }
   }
   if (hospitals.length === 0) hospitals = syntheticHospitals(lat, lon);
-  return hospitals.sort((a, b) => a.distance_km - b.distance_km).slice(0, 12);
+  hospitals = hospitals.sort((a, b) => a.distance_km - b.distance_km).slice(0, 12);
+
+  // DEMO SAFETY NET: a city never has zero open hospitals. Guarantee at least
+  // two non-basic hospitals are accepting patients so dispatch always works.
+  const openFull = hospitals.filter((h) => h.available && h.care_level !== "BASIC");
+  if (openFull.length < 2) {
+    let fixed = openFull.length;
+    for (const h of hospitals) {
+      if (fixed >= 2) break;
+      if (h.care_level !== "BASIC" && !h.available) {
+        h.available = true;
+        h.general_beds_available = 5 + Math.floor(Math.random() * 12);
+        h.icu_beds_available = 1 + Math.floor(Math.random() * 4);
+        h.ventilators_available = 1 + Math.floor(Math.random() * 2);
+        h.emergency_doctors = 2 + Math.floor(Math.random() * 5);
+        fixed++;
+      }
+    }
+    // Edge case: area only has clinics — promote the nearest one to a
+    // functioning general hospital so the flow still completes.
+    if (fixed === 0 && hospitals.length > 0) {
+      const h = hospitals[0];
+      h.available = true;
+      h.care_level = "GENERAL";
+      h.general_beds_available = 6;
+      h.icu_beds_available = 2;
+      h.ventilators_available = 1;
+      h.emergency_doctors = 3;
+    }
+  }
+  return hospitals;
 }
 
-/** Simulated ambulance fleet positioned around the incident (no public fleet API exists). */
+/** Simulated city fleet positioned around the incident (no public fleet API exists). */
 export function generateAmbulances(lat: number, lon: number, count = 7): SimAmbulance[] {
   const rand = seededRand(`fleet-${lat.toFixed(2)}-${lon.toFixed(2)}`);
-  const eq = ["oxygen", "defibrillator", "ventilator", "stretcher", "first_aid"];
+  const eq = ["oxygen", "defibrillator", "ventilator", "first_aid"];
   return Array.from({ length: count }, (_, i) => {
     const angle = rand() * Math.PI * 2;
     const distKm = 0.8 + rand() * 5;
@@ -187,12 +286,12 @@ export function generateAmbulances(lat: number, lon: number, count = 7): SimAmbu
 
 /**
  * Hospital-stationed ambulances: every AVAILABLE hospital can dispatch its own
- * unit from its doorstep. These compete on ETA with the city fleet — if the
- * hospital is closer than any fleet ambulance, its own unit wins the dispatch.
+ * unit from its doorstep — if the hospital is closer than any fleet ambulance,
+ * its own unit wins the dispatch on ETA.
  */
 export function hospitalAmbulances(hospitals: NearbyHospital[]): SimAmbulance[] {
   return hospitals
-    .filter((h) => h.available)
+    .filter((h) => h.available && h.care_level !== "BASIC")
     .slice(0, 10)
     .map((h, i) => {
       const rand = seededRand(`hamb-${h.id}`);

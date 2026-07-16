@@ -11,11 +11,17 @@ const LiveHospitalsMap = dynamic(() => import("@/components/map/LiveHospitalsMap
   loading: () => <div className="h-[340px] glass-card animate-pulse rounded-xl" />,
 });
 
-interface Hospital { id: string; name: string; distance_km: number; available: boolean; general_beds_available: number; icu_beds_available: number; ventilators_available: number; specializations: string[] }
+interface Hospital {
+  id: string; name: string; distance_km: number; available: boolean;
+  care_level: "ADVANCED" | "GENERAL" | "BASIC";
+  general_beds_available: number; icu_beds_available: number; ventilators_available: number;
+  specializations: string[];
+}
 interface Ambulance { id: string; vehicleNo: string; status: string; equipment: string[] }
 interface Emergency {
   id: string; patientName: string; age: number; symptoms: string;
   severity?: string | null; emergencyCategory?: string | null; status: string; createdAt: string;
+  recordsShared?: boolean;
   dispatch?: { ambulanceToPatientMin: number; patientToHospitalMin: number; hospital: { name: string }; ambulance: { vehicleNo: string } } | null;
 }
 
@@ -24,7 +30,6 @@ export default function Dashboard() {
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [ambulances, setAmbulances] = useState<Ambulance[]>([]);
   const [loaded, setLoaded] = useState(false);
-
   const [loc, setLoc] = useState<{ lat: number; lon: number } | null>(null);
 
   async function refresh() {
@@ -52,7 +57,7 @@ export default function Dashboard() {
   const availableAmb = ambulances.filter((a) => a.status === "AVAILABLE");
   const readyHospitals = hospitals.filter((h) => h.available);
   const critical = emergencies.filter((e) => e.severity === "CRITICAL" && e.status !== "COMPLETED");
-  // hospital name -> incoming ambulance info (so each receiving hospital sees its inbound unit)
+  // hospital name -> incoming ambulance (each receiving hospital sees its inbound unit)
   const inbound = new Map<string, { vehicleNo: string; eta: number }>();
   for (const e of active) {
     if (e.dispatch) inbound.set(e.dispatch.hospital.name, { vehicleNo: e.dispatch.ambulance.vehicleNo, eta: e.dispatch.patientToHospitalMin });
@@ -67,7 +72,6 @@ export default function Dashboard() {
   return (
     <Shell title="Dashboard">
       <div className="py-6 flex flex-col gap-6 max-w-7xl mx-auto">
-        {/* Stat cards */}
         <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="glass-panel p-6 rounded-xl emergency-glow">
             <div className="flex justify-between items-start">
@@ -119,7 +123,6 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {/* Table + hospital capacity */}
         <section className="grid grid-cols-12 gap-6 items-start">
           <div className="col-span-12 lg:col-span-8 glass-panel rounded-xl">
             <div className="p-5 border-b border-white/5 flex justify-between items-center">
@@ -148,7 +151,9 @@ export default function Dashboard() {
                       <tr key={e.id} className="hover:bg-white/[0.02] transition-colors group">
                         <td className={td}>
                           <div className="flex flex-col">
-                            <span className="font-bold text-on-surface">{e.patientName}</span>
+                            <span className="font-bold text-on-surface">
+                              {e.patientName} {e.recordsShared && <span title="Medical records shared">🩺</span>}
+                            </span>
                             <span className="text-on-surface-variant">Case #{e.id.slice(-6).toUpperCase()}</span>
                           </div>
                         </td>
@@ -209,7 +214,6 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {/* Fleet + live map */}
         <section className="grid grid-cols-12 gap-6 items-start">
           <div className="col-span-12 lg:col-span-4 glass-panel p-6 rounded-xl">
             <div className="flex items-center justify-between border-b border-white/5 pb-4 mb-4">

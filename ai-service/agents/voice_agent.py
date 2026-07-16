@@ -1,5 +1,11 @@
-"""Voice intake agent: any-language audio -> structured emergency fields."""
+"""Voice intake agent: any-language audio/transcript -> structured emergency fields.
+
+Also decides for_self: whether the CALLER is the patient. Medical records from a
+saved profile are only shared with the hospital when the emergency is for the
+caller themself — never when they call for someone else.
+"""
 import logging
+import re
 from typing import Any, Dict, Optional
 
 from pydantic import BaseModel, ValidationError, field_validator
@@ -19,6 +25,7 @@ class VoiceExtraction(BaseModel):
     phone: Optional[str] = None
     detected_language: str = "Unknown"
     transcript: Optional[str] = None
+    for_self: bool = False
 
     @field_validator("age", mode="before")
     @classmethod
@@ -30,6 +37,36 @@ class VoiceExtraction(BaseModel):
             return n if 0 <= n <= 130 else None
         except (TypeError, ValueError):
             return None
+
+    @field_validator("for_self", mode="before")
+    @classmethod
+    def _self(cls, v):
+        if isinstance(v, bool):
+            return v
+        return str(v).strip().lower() in ("true", "yes", "1")
+
+
+# Heuristic fallback when the LLM is unavailable: multi-language cues.
+THIRD_PARTY = re.compile(
+    r"\b(father|mother|dad|mom|brother|sister|wife|husband|son|daughter|friend|"
+    r"uncle|aunt|grandfather|grandmother|neighbou?r|he |she |him |her |his |"
+    r"pita|papa|amma|maa|mere (papa|pita|bhai|pati)|meri (maa|behen|patni)|"
+    r"unko|unhe|usko|use|uske|inko|nanna|thandri|appa|bhai|behen)\b",
+    re.IGNORECASE,
+)
+FIRST_PERSON = re.compile(
+    r"\b(i |i'm|i am|me |my |mujhe|mera|meri|main |mai |naaku|naa |nenu|"
+    r"enakku|naan|nanage|nanna |mala|mazha)\b",
+    re.IGNORECASE,
+)
+
+
+def heuristic_for_self(text: str) -> bool:
+    if not text:
+        return False
+    if THIRD_PARTY.search(text):
+        return False
+    return bool(FIRST_PERSON.search(text))
 
 
 async def extract_from_voice(
@@ -59,6 +96,7 @@ async def extract_from_voice(
         **VoiceExtraction(
             symptoms=transcript or "Emergency voice call — speech could not be transcribed. Treat as unknown medical emergency.",
             transcript=transcript,
+            for_self=heuristic_for_self(transcript or ""),
         ).model_dump(),
         "source": "fallback",
     }

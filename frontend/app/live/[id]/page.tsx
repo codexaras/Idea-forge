@@ -1,15 +1,19 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import Shell from "@/components/ops/Shell";
 import StatusBadge from "@/components/dashboard/StatusBadge";
+import { pushNotificationOnce, requestNotifyPermission } from "@/lib/notify";
 
 const EmergencyMap = dynamic(() => import("@/components/map/EmergencyMap"), {
   ssr: false,
   loading: () => <div className="h-full w-full glass-card animate-pulse rounded-xl" />,
 });
+
+const SIM_SPEED = 6; // demo time compression: 6 sim-minutes per real minute
+const PICKUP_SIM_SECONDS = 60;
 
 interface Emergency {
   id: string;
@@ -22,7 +26,10 @@ interface Emergency {
   severity?: string | null;
   emergencyCategory?: string | null;
   status: string;
+  recordsShared?: boolean;
+  medicalSummary?: string | null;
   dispatch?: {
+    createdAt: string;
     ambulanceToPatientKm: number;
     ambulanceToPatientMin: number;
     patientToHospitalKm: number;
@@ -30,53 +37,149 @@ interface Emergency {
     routeToPatientGeometry?: { coordinates: [number, number][] } | null;
     routeToHospitalGeometry?: { coordinates: [number, number][] } | null;
     status: string;
-    hospital: { name: string; address: string; latitude: number; longitude: number; resources?: { generalBedsAvailable: number; icuBedsAvailable: number; ventilatorsAvailable: number } | null };
-    ambulance: { vehicleNo: string; latitude: number; longitude: number; equipment: string[]; carrier?: string | null; driverName?: string | null; driverPhone?: string | null; status?: string };
+    hospital: { name: string; address: string; latitude: number; longitude: number; resources?: { generalBedsAvailable: number; icuBedsAvailable: number; ventilatorsAvailable: number; specializations?: string[] } | null };
+    ambulance: { vehicleNo: string; latitude: number; longitude: number; equipment: string[]; carrier?: string | null; driverName?: string | null; driverPhone?: string | null };
   } | null;
 }
 interface Hospital { id: string; name: string; latitude: number; longitude: number; distance_km: number; available: boolean; general_beds_available: number; icu_beds_available: number }
-interface Ambulance { id: string; vehicleNo: string; status: string }
+
+type SimPhase = "to_patient" | "at_patient" | "to_hospital" | "done";
+
+function interpolate(coords: [number, number][] | undefined | null, from: [number, number], to: [number, number], f: number): { lat: number; lon: number } {
+  const path = coords && coords.length >= 2 ? coords : [[from[1], from[0]], [to[1], to[0]]] as [number, number][];
+  // cumulative lengths
+  let total = 0;
+  const segs: number[] = [0];
+  for (let i = 1; i < path.length; i++) {
+    const dx = path[i][0] - path[i - 1][0];
+    const dy = path[i][1] - path[i - 1][1];
+    total += Math.sqrt(dx * dx + dy * dy);
+    segs.push(total);
+  }
+  if (total === 0) return { lat: path[0][1], lon: path[0][0] };
+  const target = Math.min(1, Math.max(0, f)) * total;
+  for (let i = 1; i < path.length; i++) {
+    if (segs[i] >= target) {
+      const segF = (target - segs[i - 1]) / (segs[i] - segs[i - 1] || 1);
+      return {
+        lon: path[i - 1][0] + (path[i][0] - path[i - 1][0]) * segF,
+        lat: path[i - 1][1] + (path[i][1] - path[i - 1][1]) * segF,
+      };
+    }
+  }
+  return { lat: path[path.length - 1][1], lon: path[path.length - 1][0] };
+}
+
+const PHASE_LABEL: Record<SimPhase, string> = {
+  to_patient: "EN ROUTE TO PATIENT",
+  at_patient: "ARRIVED — PICKING UP PATIENT",
+  to_hospital: "PATIENT ONBOARD — TO HOSPITAL",
+  done: "ARRIVED AT HOSPITAL",
+};
 
 export default function LiveOps({ params }: { params: { id: string } }) {
   const [data, setData] = useState<Emergency | null>(null);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
-  const [fleet, setFleet] = useState<Ambulance[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [, setTick] = useState(0);
+  const lastPhaseRef = useRef<SimPhase | null>(null);
 
   useEffect(() => {
+    requestNotifyPermission();
     let live = true;
     async function load() {
       try {
         const e = await fetch(`/api/emergencies/${params.id}`).then((r) => (r.ok ? r.json() : Promise.reject()));
-        const [h, a] = await Promise.all([
-          e.latitude != null && e.longitude != null
-            ? fetch(`/api/hospitals/nearby?lat=${e.latitude}&lon=${e.longitude}`).then((r) => r.json())
-            : Promise.resolve([]),
-          fetch("/api/ambulances").then((r) => r.json()),
-        ]);
-        if (live) { setData(e); setHospitals(h); setFleet(a); }
+        const h = e.latitude != null && e.longitude != null
+          ? await fetch(`/api/hospitals/nearby?lat=${e.latitude}&lon=${e.longitude}`).then((r) => r.json()).catch(() => [])
+          : [];
+        if (live) { setData(e); setHospitals(h); }
       } catch { if (live) setError("Could not load this incident."); }
     }
     load();
-    const t = setInterval(load, 5000);
-    return () => { live = false; clearInterval(t); };
+    const t = setInterval(load, 8000);
+    const sim = setInterval(() => setTick((x) => x + 1), 1000);
+    return () => { live = false; clearInterval(t); clearInterval(sim); };
   }, [params.id]);
+
+  const d = data?.dispatch;
+  const plat = data?.latitude, plon = data?.longitude;
+
+  // ---- LIVE MOVEMENT SIMULATION ----
+  const sim = useMemo(() => {
+    if (!d || plat == null || plon == null) return null;
+    const t0 = new Date(d.createdAt).getTime();
+    const elapsedSim = Math.max(0, ((Date.now() - t0) / 1000) * SIM_SPEED); // simulated seconds
+    const leg1 = Math.max(60, d.ambulanceToPatientMin * 60);
+    const leg2 = Math.max(60, d.patientToHospitalMin * 60);
+
+    let phase: SimPhase, pos: { lat: number; lon: number }, remainMin = 0;
+    if (elapsedSim < leg1) {
+      phase = "to_patient";
+      pos = interpolate(d.routeToPatientGeometry?.coordinates, [d.ambulance.latitude, d.ambulance.longitude], [plat, plon], elapsedSim / leg1);
+      remainMin = (leg1 - elapsedSim) / 60;
+    } else if (elapsedSim < leg1 + PICKUP_SIM_SECONDS) {
+      phase = "at_patient";
+      pos = { lat: plat, lon: plon };
+      remainMin = d.patientToHospitalMin;
+    } else if (elapsedSim < leg1 + PICKUP_SIM_SECONDS + leg2) {
+      phase = "to_hospital";
+      const f = (elapsedSim - leg1 - PICKUP_SIM_SECONDS) / leg2;
+      pos = interpolate(d.routeToHospitalGeometry?.coordinates, [plat, plon], [d.hospital.latitude, d.hospital.longitude], f);
+      remainMin = (leg2 - (elapsedSim - leg1 - PICKUP_SIM_SECONDS)) / 60;
+    } else {
+      phase = "done";
+      pos = { lat: d.hospital.latitude, lon: d.hospital.longitude };
+      remainMin = 0;
+    }
+    return { phase, pos, remainMin };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d, plat, plon, Math.floor(Date.now() / 1000)]);
+
+  // ---- MILESTONE NOTIFICATIONS + STATUS UPDATES ----
+  useEffect(() => {
+    if (!sim || !d || !data) return;
+    const id = data.id;
+    if (sim.phase !== lastPhaseRef.current) {
+      lastPhaseRef.current = sim.phase;
+      const unit = d.ambulance.vehicleNo;
+      if (sim.phase === "to_patient") {
+        pushNotificationOnce(`${id}-assigned`, "Ambulance assigned", `${unit} is on the way to you · ETA ${d.ambulanceToPatientMin} min · Driver: ${d.ambulance.driverName ?? "paramedic"}`);
+        fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "EN_ROUTE_TO_PATIENT" }) }).catch(() => undefined);
+      } else if (sim.phase === "at_patient") {
+        pushNotificationOnce(`${id}-arrived`, "Ambulance has reached you", `${unit} has arrived at your location. Crew is picking up the patient.`);
+        fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "PATIENT_PICKED_UP" }) }).catch(() => undefined);
+      } else if (sim.phase === "to_hospital") {
+        pushNotificationOnce(`${id}-pickup`, "Patient onboard", `Heading to ${d.hospital.name} · ETA ${d.patientToHospitalMin} min. The hospital has been alerted.`);
+        fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "EN_ROUTE_TO_HOSPITAL" }) }).catch(() => undefined);
+      } else if (sim.phase === "done") {
+        pushNotificationOnce(`${id}-hospital`, "Arrived at hospital", `Patient has reached ${d.hospital.name}. Emergency team is taking over. 💚`);
+        fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "COMPLETED" }) }).catch(() => undefined);
+      }
+    }
+  }, [sim, d, data]);
 
   if (error) return <Shell title="Live Operations"><p className="text-error p-8">{error}</p></Shell>;
   if (!data) return <Shell title="Live Operations"><p className="text-on-surface-variant p-8 animate-pulse">Connecting to live operations…</p></Shell>;
 
-  const d = data.dispatch;
   const caseId = `CASE #${data.id.slice(-6).toUpperCase()}`;
+  const steps: { key: SimPhase | "assigned"; label: string }[] = [
+    { key: "assigned", label: "Ambulance dispatched" },
+    { key: "at_patient", label: "Reached patient" },
+    { key: "to_hospital", label: "Patient onboard" },
+    { key: "done", label: "Arrived at hospital" },
+  ];
+  const phaseOrder: (SimPhase | "assigned")[] = ["assigned", "at_patient", "to_hospital", "done"];
+  const currentIdx = sim ? (sim.phase === "to_patient" ? 0 : phaseOrder.indexOf(sim.phase)) : 0;
 
   return (
     <Shell title="Live Operations">
       <div className="relative h-[calc(100vh-7.5rem)] rounded-xl overflow-hidden">
-        {/* Map */}
         <div className="absolute inset-0 z-0">
-          {d && data.latitude != null && data.longitude != null ? (
+          {d && plat != null && plon != null && sim ? (
             <EmergencyMap
-              patient={{ lat: data.latitude, lon: data.longitude, label: data.patientName }}
-              ambulance={{ lat: d.ambulance.latitude, lon: d.ambulance.longitude, label: d.ambulance.vehicleNo, status: "EN ROUTE TO PATIENT", carrier: d.ambulance.carrier, driverName: d.ambulance.driverName, driverPhone: d.ambulance.driverPhone }}
+              patient={{ lat: plat, lon: plon, label: data.patientName }}
+              ambulance={{ lat: sim.pos.lat, lon: sim.pos.lon, label: d.ambulance.vehicleNo, status: PHASE_LABEL[sim.phase], carrier: d.ambulance.carrier, driverName: d.ambulance.driverName, driverPhone: d.ambulance.driverPhone }}
               hospital={{ lat: d.hospital.latitude, lon: d.hospital.longitude, label: d.hospital.name }}
               routeToPatient={d.routeToPatientGeometry?.coordinates ?? null}
               routeToHospital={d.routeToHospitalGeometry?.coordinates ?? null}
@@ -87,7 +190,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
             />
           ) : (
             <div className="h-full w-full bg-surface-container-lowest flex items-center justify-center">
-              <p className="text-on-surface-variant">No dispatch geometry — {data.status}</p>
+              <p className="text-on-surface-variant">No dispatch yet — {data.status}</p>
             </div>
           )}
         </div>
@@ -109,11 +212,42 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                   <span className="material-symbols-outlined text-error">monitor_heart</span>
                   <span className="text-[20px] font-bold">{data.emergencyCategory ?? "Assessing…"}</span>
                 </div>
-                <div className="mt-2 flex gap-2">
+                <div className="mt-2 flex gap-2 flex-wrap">
                   <StatusBadge value={data.severity} />
                   <StatusBadge value={data.status} />
                 </div>
               </div>
+
+              {/* LIVE OPERATION TIMELINE */}
+              {sim && d && (
+                <div className="bg-surface-container-high rounded-lg p-4 border border-white/5">
+                  <div className="flex justify-between items-end mb-3">
+                    <span className="text-label-md uppercase text-on-surface-variant">Live Status</span>
+                    {sim.phase !== "done" && (
+                      <span className="text-headline-lg text-primary">{Math.max(0.1, sim.remainMin).toFixed(1)} min</span>
+                    )}
+                  </div>
+                  <div className="space-y-2.5">
+                    {steps.map((s, i) => {
+                      const reached = i <= currentIdx;
+                      const active = i === currentIdx && sim.phase !== "done";
+                      return (
+                        <div key={s.key} className="flex items-center gap-2">
+                          <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${reached ? "bg-secondary text-on-secondary" : "bg-surface-container-highest text-on-surface-variant"} ${active ? "animate-pulse ring-2 ring-secondary/40" : ""}`}>
+                            {reached && !active ? "✓" : i + 1}
+                          </span>
+                          <span className={`text-body-sm ${reached ? "text-on-surface font-bold" : "text-on-surface-variant"}`}>{s.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <p className="text-label-md uppercase text-secondary font-bold mt-3 flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse inline-block" />
+                    {PHASE_LABEL[sim.phase]}
+                  </p>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Patient</label>
@@ -122,32 +256,17 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                 <div>
                   <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Assigned Unit</label>
                   <p className="text-body-md text-tertiary font-bold">🚑 {d?.ambulance.vehicleNo ?? "—"}</p>
-                  {d && (
-                    <p className="text-label-md text-secondary font-bold uppercase flex items-center gap-1 mt-0.5">
-                      <span className="w-1.5 h-1.5 rounded-full bg-secondary animate-pulse inline-block" />
-                      En route to patient
-                    </p>
-                  )}
                 </div>
               </div>
               <div>
                 <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Destination</label>
                 <p className="text-body-md text-secondary">{d?.hospital.name ?? "—"}</p>
-              </div>
-              {d && (
-                <div className="bg-surface-container-high rounded-lg p-4 border border-white/5">
-                  <div className="flex justify-between items-end mb-2">
-                    <span className="text-label-md uppercase text-on-surface-variant">Est. Arrival</span>
-                    <span className="text-headline-lg text-primary">{d.ambulanceToPatientMin} min</span>
-                  </div>
-                  <div className="h-1.5 bg-surface-container rounded-full overflow-hidden">
-                    <div className="h-full bg-primary w-2/3 shadow-[0_0_8px_rgba(255,179,173,0.5)]" />
-                  </div>
-                  <p className="text-label-md text-on-surface-variant mt-2 uppercase">
-                    Then {d.patientToHospitalMin} min to hospital · {(d.ambulanceToPatientKm + d.patientToHospitalKm).toFixed(1)} km total
+                {d?.hospital.resources?.specializations && d.hospital.resources.specializations.length > 0 && (
+                  <p className="text-label-md uppercase text-on-surface-variant mt-0.5">
+                    ✓ Matched care: {d.hospital.resources.specializations.join(" · ")}
                   </p>
-                </div>
-              )}
+                )}
+              </div>
               {d && (
                 <div className="bg-tertiary/5 border border-tertiary/20 rounded-lg p-4">
                   <label className="text-label-md uppercase text-tertiary block mb-2 font-bold">🚑 Your Ambulance Crew</label>
@@ -164,13 +283,16 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                   )}
                 </div>
               )}
+              {data.recordsShared && data.medicalSummary && (
+                <div className="bg-secondary/5 border border-secondary/20 rounded-lg p-4">
+                  <label className="text-label-md uppercase text-secondary block mb-2 font-bold">🩺 Medical Records Shared With Hospital</label>
+                  <p className="text-body-sm text-on-surface-variant">{data.medicalSummary}</p>
+                  <p className="text-label-md uppercase text-secondary/70 mt-2">✓ Sent because you reported for yourself</p>
+                </div>
+              )}
               <div>
                 <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Symptoms</label>
                 <p className="text-body-sm text-on-surface-variant">{data.symptoms}</p>
-              </div>
-              <div>
-                <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Location</label>
-                <p className="text-body-sm text-on-surface-variant">{data.address}</p>
               </div>
             </div>
             <div className="p-3 bg-white/5">
@@ -181,55 +303,11 @@ export default function LiveOps({ params }: { params: { id: string } }) {
           </div>
         </section>
 
-        {/* Right: fleet + hospital capacity */}
-        <section className="absolute right-3 top-3 z-10 w-72 space-y-3 hidden lg:block">
-          <div className="glass-panel rounded-xl p-4">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-label-md uppercase text-tertiary font-bold">Fleet Status</h3>
-              <span className="text-label-md bg-tertiary/10 text-tertiary px-2 py-0.5 rounded">
-                {fleet.filter((a) => a.status === "AVAILABLE").length}/{fleet.length} AVAILABLE
-              </span>
-            </div>
-            <div className="space-y-2 max-h-40 overflow-y-auto">
-              {fleet.map((a) => (
-                <div key={a.id} className="flex items-center justify-between border-b border-white/5 pb-1.5">
-                  <div className="flex items-center gap-2">
-                    <span className={`w-2 h-2 rounded-full ${a.status === "AVAILABLE" ? "bg-secondary" : a.status === "ASSIGNED" ? "bg-error" : "bg-surface-container-highest"}`} />
-                    <span className="text-body-sm font-bold">{a.vehicleNo}</span>
-                  </div>
-                  <span className="text-body-sm text-on-surface-variant capitalize">{a.status.toLowerCase()}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="glass-panel rounded-xl p-4">
-            <h3 className="text-label-md uppercase text-secondary font-bold mb-3">Hospital Capacity</h3>
-            <div className="space-y-3 max-h-56 overflow-y-auto">
-              {hospitals.map((h) => {
-                const beds = h.general_beds_available + h.icu_beds_available;
-                const pct = h.available ? Math.max(8, Math.min(95, 100 - beds * 4)) : 100;
-                const color = pct > 85 ? "bg-error-container" : pct > 60 ? "bg-tertiary" : "bg-secondary";
-                return (
-                  <div key={h.id} className="space-y-1">
-                    <div className="flex justify-between text-body-sm">
-                      <span className="truncate pr-2">{h.name}</span>
-                      <span className="text-on-surface-variant shrink-0">{h.available ? `${beds} beds` : "FULL"}</span>
-                    </div>
-                    <div className="h-1 bg-surface-container rounded-full overflow-hidden">
-                      <div className={`h-full ${color}`} style={{ width: `${pct}%` }} />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        </section>
-
         {/* Mobile summary */}
         <div className="absolute bottom-3 left-3 right-3 z-10 md:hidden">
           <div className="glass-panel rounded-xl p-4 flex items-center justify-between gap-3">
             <div>
-              <p className="font-bold">{data.emergencyCategory ?? "Assessing…"}</p>
+              <p className="font-bold">{sim ? PHASE_LABEL[sim.phase] : data.status}</p>
               <p className="text-body-sm text-on-surface-variant">{d ? `${d.ambulance.vehicleNo} → ${d.hospital.name}` : data.status}</p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -238,13 +316,13 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                   <span className="material-symbols-outlined mso-fill text-[20px]">call</span>
                 </a>
               )}
-              {d && <span className="text-headline-md text-primary font-bold">{d.ambulanceToPatientMin}m</span>}
+              {sim && sim.phase !== "done" && <span className="text-headline-md text-primary font-bold">{Math.max(0.1, sim.remainMin).toFixed(0)}m</span>}
             </div>
           </div>
         </div>
       </div>
       <p className="text-label-md text-on-surface-variant/60 uppercase tracking-widest mt-2 text-center">
-        ETAs are route-based estimates · grey pins = hospitals not selected for this incident
+        Live tracking (demo time compression {SIM_SPEED}×) · grey pins = hospitals not selected
       </p>
     </Shell>
   );

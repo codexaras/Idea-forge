@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Shell from "@/components/ops/Shell";
 
@@ -23,6 +23,12 @@ export default function IntakePage() {
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string[]>>({});
+  const [profileId, setProfileId] = useState<string | null>(null);
+  const [forSelf, setForSelf] = useState(false);
+
+  useEffect(() => {
+    setProfileId(localStorage.getItem("pd_profile_id"));
+  }, []);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -41,6 +47,8 @@ export default function IntakePage() {
       address: fd.get("address"),
       latitude: fd.get("latitude") ? Number(fd.get("latitude")) : null,
       longitude: fd.get("longitude") ? Number(fd.get("longitude")) : null,
+      profileId: forSelf ? profileId : null,
+      forSelf,
     };
 
     try {
@@ -112,12 +120,24 @@ export default function IntakePage() {
               </div>
             )}
 
-            {/* Patient details */}
             <section className="col-span-12 lg:col-span-5 glass-panel rounded-xl p-6 flex flex-col gap-5">
               <div className="flex items-center gap-2 border-b border-white/10 pb-4">
                 <span className="material-symbols-outlined text-secondary">person</span>
                 <h3 className="text-[20px] font-bold">Patient Details</h3>
               </div>
+              {profileId && (
+                <label className="flex items-start gap-3 rounded-lg bg-secondary/5 border border-secondary/20 p-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={forSelf}
+                    onChange={(e) => setForSelf(e.target.checked)}
+                    className="mt-1 h-4 w-4 rounded border-white/20 bg-surface-container text-secondary focus:ring-secondary"
+                  />
+                  <span className="text-body-sm text-on-surface">
+                    <b>This emergency is for me</b> — attach my saved medical records and send them to the receiving hospital.
+                  </span>
+                </label>
+              )}
               <div className="flex flex-col gap-1.5">
                 <label className={label} htmlFor="patientName">Full name *</label>
                 <input className={input} id="patientName" name="patientName" required maxLength={120} placeholder="Unknown Patient" />
@@ -141,7 +161,6 @@ export default function IntakePage() {
               </div>
             </section>
 
-            {/* Emergency severity */}
             <section className="col-span-12 lg:col-span-7 glass-panel rounded-xl p-6 flex flex-col gap-5">
               <div className="flex items-center gap-2 border-b border-white/10 pb-4">
                 <span className="material-symbols-outlined text-primary">medical_services</span>
@@ -165,7 +184,6 @@ export default function IntakePage() {
               </p>
             </section>
 
-            {/* Location */}
             <section className="col-span-12 glass-panel rounded-xl p-6 flex flex-col gap-5">
               <div className="flex items-center gap-2 border-b border-white/10 pb-4">
                 <span className="material-symbols-outlined text-tertiary">location_on</span>
@@ -199,7 +217,6 @@ export default function IntakePage() {
               </p>
             </section>
 
-            {/* Dispatch action */}
             <div className="col-span-12 pt-2">
               <button
                 type="submit"

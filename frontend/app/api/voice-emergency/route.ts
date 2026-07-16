@@ -17,6 +17,7 @@ interface VoiceIntake {
   phone?: string | null;
   detected_language: string;
   transcript?: string | null;
+  for_self?: boolean;
   source: string;
 }
 
@@ -27,6 +28,7 @@ export async function POST(req: Request) {
     transcript?: string;
     latitude?: number | null;
     longitude?: number | null;
+    profileId?: string | null;
   };
   try {
     body = await req.json();
@@ -75,13 +77,36 @@ export async function POST(req: Request) {
     });
   }
 
+  // PRIVACY RULE: saved medical records are attached ONLY when the caller is
+  // reporting for THEMSELF (detected from their own words, any language).
+  let recordsShared = false;
+  let medicalSummary: string | null = null;
+  let profile: { name: string; age: number; phone: string; bloodGroup: string | null; conditions: string | null; medications: string | null; allergies: string | null; emergencyContact: string | null } | null = null;
+  if (body.profileId && intake.for_self) {
+    profile = await prisma.patientProfile.findUnique({ where: { id: body.profileId } }).catch(() => null);
+    if (profile) {
+      recordsShared = true;
+      medicalSummary = [
+        `Blood group: ${profile.bloodGroup ?? "unknown"}`,
+        profile.conditions ? `Conditions: ${profile.conditions}` : null,
+        profile.medications ? `Medications: ${profile.medications}` : null,
+        profile.allergies ? `Allergies: ${profile.allergies}` : null,
+        profile.emergencyContact ? `Emergency contact: ${profile.emergencyContact}` : null,
+      ].filter(Boolean).join(" · ");
+    }
+  }
+
   const emergency = await prisma.emergencyRequest.create({
     data: {
-      patientName: intake.patient_name || "Unknown (voice call)",
-      phone: intake.phone || "not provided",
-      age: intake.age ?? 40,
+      patientName: (recordsShared && profile ? profile.name : null) || intake.patient_name || "Unknown (voice call)",
+      phone: (recordsShared && profile ? profile.phone : null) || intake.phone || "not provided",
+      age: (recordsShared && profile ? profile.age : null) ?? intake.age ?? 40,
       symptoms: intake.symptoms,
-      existingConditions: intake.existing_conditions || null,
+      existingConditions:
+        [intake.existing_conditions, recordsShared && profile ? profile.conditions : null].filter(Boolean).join("; ") || null,
+      profileId: body.profileId ?? null,
+      recordsShared,
+      medicalSummary,
       address: address ?? "Unknown",
       latitude: body.latitude ?? null,
       longitude: body.longitude ?? null,
@@ -99,6 +124,8 @@ export async function POST(req: Request) {
         detectedLanguage: intake.detected_language,
         transcript: intake.transcript,
         symptoms: intake.symptoms,
+        forSelf: intake.for_self ?? false,
+        recordsShared,
         source: intake.source,
       },
     });

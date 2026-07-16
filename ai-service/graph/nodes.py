@@ -40,6 +40,7 @@ async def hospital_matching_node(state: DispatchState) -> DispatchState:
         state.get("required_resources", []),
         state["patient_latitude"],
         state["patient_longitude"],
+        state.get("severity", "MEDIUM"),
     )
     state["selected_hospital"] = hospital
     state["hospital_error"] = error

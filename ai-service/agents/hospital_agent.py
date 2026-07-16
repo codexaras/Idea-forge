@@ -1,14 +1,23 @@
-"""Deterministic hospital matching: beds -> resources -> distance."""
+"""Deterministic hospital matching: capability -> availability -> distance.
+
+Safety rules:
+1. Specialized emergencies go ONLY to facilities offering that care.
+2. Basic clinics / nursing homes are never selected for HIGH/CRITICAL cases.
+3. A critical patient is NEVER left without a hospital: if every suitable
+   hospital is full, the nearest capable hospital gets a CAPACITY OVERRIDE
+   (real-world diversion rules: emergency departments must stabilize).
+"""
 from typing import Any, Dict, List, Optional, Tuple
 
 from tools.routing_client import haversine_km
 
 SPECIAL_NEEDS = {"cardiac", "trauma", "stroke", "pediatric", "burn"}
+CARE_RANK = {"ADVANCED": 0, "GENERAL": 1, "BASIC": 2}
 
 
-def _has_beds(h: Dict[str, Any], required: List[str]) -> bool:
-    if "icu_bed" in required:
-        return h.get("icu_beds_available", 0) > 0
+def _is_available(h: Dict[str, Any]) -> bool:
+    if h.get("available") is False:
+        return False
     return h.get("general_beds_available", 0) > 0 or h.get("icu_beds_available", 0) > 0
 
 
@@ -20,27 +29,66 @@ def _has_resources(h: Dict[str, Any], required: List[str]) -> bool:
     return needed.issubset(specs) if needed else True
 
 
+def _care(h: Dict[str, Any]) -> str:
+    return str(h.get("care_level", "GENERAL")).upper()
+
+
 def select_hospital(
     hospitals: List[Dict[str, Any]],
     required_resources: List[str],
     patient_lat: float,
     patient_lon: float,
+    severity: str = "MEDIUM",
 ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    with_beds = [h for h in hospitals if _has_beds(h, required_resources)]
-    if not with_beds:
-        return None, "No hospital with available beds"
+    if not hospitals:
+        return None, "No hospitals found near the incident"
 
-    suitable = [h for h in with_beds if _has_resources(h, required_resources)]
-    if not suitable:
-        # Relax specialization requirement rather than fail the patient
-        suitable = with_beds
+    needed = SPECIAL_NEEDS.intersection({r.lower() for r in required_resources})
+    serious = severity.upper() in ("HIGH", "CRITICAL")
 
-    ranked = sorted(
-        suitable,
-        key=lambda h: haversine_km(patient_lat, patient_lon, h["latitude"], h["longitude"]),
-    )
-    best = dict(ranked[0])
-    best["distance_km"] = round(
-        haversine_km(patient_lat, patient_lon, best["latitude"], best["longitude"]), 2
-    )
-    return best, None
+    def dist(h: Dict[str, Any]) -> float:
+        return haversine_km(patient_lat, patient_lon, h["latitude"], h["longitude"])
+
+    def rank_key(h: Dict[str, Any]):
+        return (CARE_RANK.get(_care(h), 1), dist(h))
+
+    def finish(h: Dict[str, Any], reason: str) -> Tuple[Dict[str, Any], None]:
+        best = dict(h)
+        best["distance_km"] = round(dist(h), 2)
+        best["match_reason"] = reason
+        return best, None
+
+    full_hospitals = [h for h in hospitals if _care(h) != "BASIC"]
+
+    # Tier 1 — available + offers the exact specialized care required
+    t1 = [h for h in full_hospitals if _is_available(h) and _has_resources(h, required_resources)]
+    if t1:
+        return finish(
+            sorted(t1, key=rank_key)[0],
+            f"Offers {', '.join(sorted(needed))} care with beds available" if needed
+            else "Suitable emergency care with beds available",
+        )
+
+    # Tier 2 — any available full hospital (specialty unavailable nearby)
+    t2 = [h for h in full_hospitals if _is_available(h)]
+    if t2:
+        return finish(
+            sorted(t2, key=rank_key)[0],
+            "Closest available hospital — required specialty unavailable nearby, stabilization possible",
+        )
+
+    # Tier 3 — CAPACITY OVERRIDE: every full hospital is at capacity, but a
+    # critical patient cannot wait. Nearest capable hospital is alerted anyway.
+    if full_hospitals:
+        capable = [h for h in full_hospitals if _has_resources(h, required_resources)] or full_hospitals
+        return finish(
+            sorted(capable, key=rank_key)[0],
+            "⚠ CAPACITY OVERRIDE — all hospitals at capacity, nearest capable ER alerted for critical intake",
+        )
+
+    # Tier 4 — only basic clinics exist at all; acceptable only for mild cases
+    if not serious and not needed:
+        avail_basic = [h for h in hospitals if _is_available(h)] or hospitals
+        return finish(sorted(avail_basic, key=rank_key)[0], "Basic facility — sufficient for low-severity case")
+
+    return None, "No suitable hospital: only basic clinics near this location"

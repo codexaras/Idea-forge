@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import NotificationCenter from "@/components/ops/NotificationCenter";
 
 const NAV = [
   { href: "/dashboard", icon: "dashboard", label: "Dashboard" },
@@ -13,7 +14,6 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
   const pathname = usePathname();
   return (
     <div className="min-h-screen bg-base">
-      {/* Sidebar */}
       <aside className="h-screen w-64 fixed left-0 top-0 bg-surface/80 backdrop-blur-xl border-r border-white/10 shadow-xl flex-col py-6 z-50 hidden lg:flex">
         <div className="px-6 mb-8">
           <h1 className="text-headline-md font-bold text-primary">PulseDispatch AI</h1>
@@ -54,7 +54,6 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
         </p>
       </aside>
 
-      {/* Top bar */}
       <header className="fixed top-0 right-0 w-full lg:w-[calc(100%-16rem)] h-16 bg-surface/60 backdrop-blur-lg border-b border-white/10 flex items-center justify-between px-4 z-40">
         <div className="flex items-center gap-6">
           <span className="lg:hidden text-headline-md font-bold text-primary">PulseDispatch AI</span>
@@ -70,16 +69,16 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
             <span className="material-symbols-outlined text-[18px] mso-fill">call</span>
             Emergency Call
           </Link>
-          <span className="material-symbols-outlined text-on-surface-variant hover:text-primary cursor-pointer hidden sm:block">
-            notifications
-          </span>
+          <NotificationCenter />
           <span className="material-symbols-outlined text-on-surface-variant hover:text-primary cursor-pointer hidden sm:block">
             hub
           </span>
+          <Link href="/profile" aria-label="Medical profile" className="material-symbols-outlined text-on-surface-variant hover:text-primary">
+            account_circle
+          </Link>
         </div>
       </header>
 
-      {/* Mobile bottom nav */}
       <nav className="lg:hidden fixed bottom-0 w-full z-50 bg-surface-container-low/80 backdrop-blur-lg border-t border-white/10 flex justify-around items-center h-16">
         {NAV.map((n) => (
           <Link

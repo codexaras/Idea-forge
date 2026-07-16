@@ -11,11 +11,11 @@ const LiveHospitalsMap = dynamic(() => import("@/components/map/LiveHospitalsMap
 });
 
 const STEPS = [
-  { n: "01", icon: "report_problem", cls: "bg-primary/10 border-primary/20 text-primary", title: "Report", text: "Signal received via voice or form with instant GPS lock." },
+  { n: "01", icon: "report_problem", cls: "bg-primary/10 border-primary/20 text-primary", title: "Report", text: "Voice or form with instant GPS lock and live transcript." },
   { n: "02", icon: "psychology", cls: "bg-secondary/10 border-secondary/20 text-secondary", title: "AI Assessment", text: "Gemini triages the incident and predicts resource needs." },
-  { n: "03", icon: "local_hospital", cls: "bg-tertiary/10 border-tertiary/20 text-tertiary", title: "Hospital Select", text: "Real-time bed availability and specialty matching." },
-  { n: "04", icon: "ambulance", cls: "bg-primary/10 border-primary/20 text-primary", title: "Dispatch", text: "Closest suitable unit assigned autonomously." },
-  { n: "05", icon: "navigation", cls: "bg-secondary/10 border-secondary/20 text-secondary", title: "Route", text: "Traffic-aware ETAs for both legs of the journey." },
+  { n: "03", icon: "local_hospital", cls: "bg-tertiary/10 border-tertiary/20 text-tertiary", title: "Hospital Select", text: "Live nearby hospitals, capability + bed matched." },
+  { n: "04", icon: "ambulance", cls: "bg-primary/10 border-primary/20 text-primary", title: "Dispatch", text: "Closest unit wins — city fleet or the hospital's own ambulance." },
+  { n: "05", icon: "navigation", cls: "bg-secondary/10 border-secondary/20 text-secondary", title: "Route", text: "Live-traffic ETAs for both legs of the journey." },
 ];
 
 export default function Landing() {
@@ -24,15 +24,11 @@ export default function Landing() {
   const [locDenied, setLocDenied] = useState(false);
 
   useEffect(() => {
-    // Locate the caller IMMEDIATELY on page open
     navigator.geolocation?.getCurrentPosition(
-      (pos) => {
-        setLoc((cur) => (cur && locSource === "manual" ? cur : { lat: pos.coords.latitude, lon: pos.coords.longitude }));
-      },
+      (pos) => setLoc((cur) => cur ?? { lat: pos.coords.latitude, lon: pos.coords.longitude }),
       () => setLocDenied(true),
       { enableHighAccuracy: true, timeout: 8000 }
     );
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function pickLocation(lat: number, lon: number) {
@@ -49,7 +45,6 @@ export default function Landing() {
 
   return (
     <div className="min-h-screen bg-base">
-      {/* Top nav */}
       <nav className="fixed top-0 w-full h-16 bg-surface/60 backdrop-blur-lg flex items-center justify-between px-4 sm:px-8 z-50 border-b border-white/10">
         <div className="flex items-center gap-2">
           <span className="material-symbols-outlined text-primary mso-fill">emergency</span>
@@ -65,11 +60,13 @@ export default function Landing() {
           >
             Emergency Intake
           </Link>
+          <Link href="/profile" aria-label="Medical profile" className="material-symbols-outlined text-on-surface-variant hover:text-primary" style={{ fontSize: 28 }}>
+            account_circle
+          </Link>
         </div>
       </nav>
 
       <main className="pt-16">
-        {/* Hero */}
         <section className="relative flex flex-col items-center justify-center overflow-hidden px-4 pt-16 pb-10 text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary/10 border border-secondary/20 text-secondary mb-6">
             <span className="relative flex h-2 w-2">
@@ -103,10 +100,10 @@ export default function Landing() {
           </div>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-14 w-full max-w-4xl">
             {[
-              ["~30s", "Report → Dispatch", "text-primary"],
+              ["~15s", "Speak → Dispatch", "text-primary"],
               ["100%", "Autonomous Decisions", "text-secondary"],
               ["Any", "Language via Voice", "text-tertiary"],
-              ["Live", "Hospital Bed Matching", "text-primary"],
+              ["Live", "Hospitals Anywhere", "text-primary"],
             ].map(([v, l, c]) => (
               <div key={l} className="glass-card p-4 rounded-2xl text-left">
                 <div className={`font-bold text-headline-md ${c}`}>{v}</div>
@@ -116,7 +113,6 @@ export default function Landing() {
           </div>
         </section>
 
-        {/* Voice SOS + Live Map */}
         <section id="voice" className="px-4 pb-16 max-w-3xl mx-auto grid gap-6">
           <VoiceEmergency coords={loc} />
           <div className="glass-panel rounded-2xl p-4">
@@ -141,7 +137,6 @@ export default function Landing() {
           </p>
         </section>
 
-        {/* Workflow */}
         <section className="py-16 bg-surface-container-low px-4">
           <div className="max-w-7xl mx-auto">
             <div className="text-center mb-12">

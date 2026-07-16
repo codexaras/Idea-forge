@@ -12,12 +12,16 @@ Listen carefully and respond with ONLY a JSON object, no markdown:
   "address": "<location/address if mentioned, verbatim plus English notes, else null>",
   "phone": "<callback number if mentioned, else null>",
   "detected_language": "<language spoken, e.g. 'Telugu', 'Hindi', 'English'>",
-  "transcript": "<full transcript in the original language>"
+  "transcript": "<full transcript in the original language>",
+  "for_self": <true if the CALLER THEMSELF is the patient (says "I", "me", "my chest hurts" etc. in any language), false if calling for someone else (father, mother, friend, "he", "she", a stranger)>
 }
 
 Rules:
 - ALWAYS translate symptoms into English — downstream triage requires English.
 - Do not invent details. Use null / 'Unknown' when not stated.
+- for_self: judge from grammar and context in the ORIGINAL language. First-person
+  symptoms => true. Mentions of another person as the patient => false.
+  If genuinely ambiguous => false (safer: do not share private records).
 - If audio is unclear, still extract whatever is understandable.
 """
 
@@ -34,7 +38,8 @@ Respond with ONLY a JSON object in this exact shape (no markdown):
   "address": "<location if mentioned, else null>",
   "phone": "<callback number if mentioned, else null>",
   "detected_language": "<language of the transcript>",
-  "transcript": "<the transcript>"
+  "transcript": "<the transcript>",
+  "for_self": <true if the caller themself is the patient (first-person symptoms like "I", "me", "my chest" in any language), false if the patient is someone else (father, wife, friend, "he"/"she"). If ambiguous, false.>
 }}
 
 Transcript:

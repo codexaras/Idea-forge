@@ -8,6 +8,94 @@ export interface PipelineOutcome {
   result?: DispatchResult;
 }
 
+import { haversineKm, SimAmbulance } from "@/lib/nearby";
+
+/**
+ * GUARANTEED ASSIGNMENT: local rule-based dispatcher used when the AI service
+ * is unreachable or returns no assignment. A patient is never left without a
+ * hospital and an ambulance.
+ */
+function localAutoAssign(
+  symptoms: string,
+  age: number,
+  lat: number,
+  lon: number,
+  hospitals: NearbyHospital[],
+  ambulances: SimAmbulance[]
+): DispatchResult {
+  const text = symptoms.toLowerCase();
+  let severity = "MEDIUM";
+  if (/unconscious|not breathing|no pulse|cardiac arrest|severe bleeding|choking|seizure|stroke|unresponsive/.test(text)) severity = "CRITICAL";
+  else if (/chest|heart|attack|breath|saans|dard|accident|crash|fracture|bleeding|burn|overdose|poison/.test(text)) severity = "HIGH";
+  else if (/fever|vomit|pain|dizzy|faint|allergic|cut|sprain/.test(text)) severity = "MEDIUM";
+  else severity = "LOW";
+  if ((age >= 65 || age <= 5) && severity === "HIGH") severity = "CRITICAL";
+
+  let category = "General medical emergency";
+  const needed: string[] = ["general_bed"];
+  if (/heart|chest|cardiac|attack/.test(text)) { category = "Possible cardiac emergency"; needed.splice(0, 1, "icu_bed", "cardiac"); }
+  else if (/stroke|slurred/.test(text)) { category = "Possible stroke"; needed.splice(0, 1, "icu_bed", "stroke"); }
+  else if (/breath|choking|saans/.test(text)) { category = "Respiratory emergency"; needed.splice(0, 1, "icu_bed", "ventilator"); }
+  else if (/accident|crash|fracture|bleeding/.test(text)) { category = "Trauma / injury"; needed.push("trauma"); }
+  else if (/burn/.test(text)) { category = "Burn injury"; needed.push("burn"); }
+
+  // Hospital: capable+open -> open -> nearest non-basic (capacity override) -> nearest
+  const nonBasic = hospitals.filter((h) => h.care_level !== "BASIC");
+  const pool = nonBasic.length ? nonBasic : hospitals;
+  const specNeeds = needed.filter((n) => ["cardiac", "stroke", "trauma", "burn", "pediatric"].includes(n));
+  const capableOpen = pool.filter((h) => h.available && specNeeds.every((s) => h.specializations.includes(s)));
+  const open = pool.filter((h) => h.available);
+  const hList = capableOpen.length ? capableOpen : open.length ? open : pool;
+  const hospital = [...hList].sort((a, b) => a.distance_km - b.distance_km)[0];
+
+  // Ambulance: nearest AVAILABLE (fleet or hospital unit), else nearest of all
+  const availAmb = ambulances.filter((a) => a.status === "AVAILABLE");
+  const ambPool = availAmb.length ? availAmb : ambulances;
+  const ambulance = [...ambPool].sort(
+    (a, b) => haversineKm(lat, lon, a.latitude, a.longitude) - haversineKm(lat, lon, b.latitude, b.longitude)
+  )[0];
+
+  const toPatientKm = Math.round(haversineKm(lat, lon, ambulance.latitude, ambulance.longitude) * 1.4 * 10) / 10;
+  const toHospKm = Math.round(haversineKm(lat, lon, hospital.latitude, hospital.longitude) * 1.4 * 10) / 10;
+  const eta = (km: number) => Math.max(2, Math.round((km / 40) * 60 * 10) / 10);
+
+  return {
+    emergency_id: "",
+    status: "DISPATCHED",
+    severity,
+    emergency_category: category,
+    required_resources: needed,
+    assessment_source: "local_rules",
+    patient_latitude: lat,
+    patient_longitude: lon,
+    hospital: {
+      id: hospital.id, name: hospital.name, address: hospital.address,
+      latitude: hospital.latitude, longitude: hospital.longitude,
+      general_beds_available: hospital.general_beds_available,
+      icu_beds_available: hospital.icu_beds_available,
+      ventilators_available: hospital.ventilators_available,
+      emergency_doctors: hospital.emergency_doctors,
+      specializations: hospital.specializations,
+    },
+    ambulance: {
+      id: ambulance.id, vehicle_no: ambulance.vehicle_no, status: ambulance.status,
+      latitude: ambulance.latitude, longitude: ambulance.longitude,
+      equipment: ambulance.equipment, carrier: ambulance.carrier,
+      driver_name: ambulance.driver_name, driver_phone: ambulance.driver_phone,
+    },
+    route_to_patient: {
+      distance_km: toPatientKm, duration_min: eta(toPatientKm),
+      geometry: { type: "LineString", coordinates: [[ambulance.longitude, ambulance.latitude], [lon, lat]] },
+      label: "Estimated route (offline fallback)",
+    },
+    route_to_hospital: {
+      distance_km: toHospKm, duration_min: eta(toHospKm),
+      geometry: { type: "LineString", coordinates: [[lon, lat], [hospital.longitude, hospital.latitude]] },
+      label: "Estimated route (offline fallback)",
+    },
+  } as DispatchResult;
+}
+
 /**
  * Autonomous dispatch for a stored emergency — works at ANY location.
  * Candidates come from live POI data around the incident, not a fixed city.
@@ -18,7 +106,6 @@ export async function runDispatchPipeline(
 ): Promise<PipelineOutcome> {
   const emergency = await prisma.emergencyRequest.findUniqueOrThrow({ where: { id: emergencyId } });
 
-  // Resolve coordinates first — everything is anchored to the incident location.
   let lat = emergency.latitude, lon = emergency.longitude;
   if (lat == null || lon == null) {
     const geo = await geocodeAddress(emergency.address);
@@ -31,12 +118,12 @@ export async function runDispatchPipeline(
   }
 
   const hospitals = prefetchedHospitals ?? (await fetchNearbyHospitals(lat, lon));
-  // Candidates = city fleet + each hospital's own ambulance (stationed at the
-  // hospital). The AI picks the lowest ETA to the patient, so whichever is
-  // genuinely closer — fleet unit or hospital unit — gets dispatched.
+  // Candidates = city fleet + each hospital's own ambulance. Lowest ETA wins.
   const ambulances = [...generateAmbulances(lat, lon), ...hospitalAmbulances(hospitals)];
 
-  const result = await callDispatchService({
+  let result: DispatchResult | null = null;
+  try {
+    result = await callDispatchService({
     emergency_id: emergency.id,
     patient_name: emergency.patientName,
     phone: emergency.phone,
@@ -46,12 +133,12 @@ export async function runDispatchPipeline(
     address: emergency.address,
     latitude: lat,
     longitude: lon,
-    hospitals: hospitals
-      .filter((h) => h.available)
-      .map((h) => ({
+    hospitals: hospitals.map((h) => ({
         id: h.id,
         name: h.name,
         address: h.address,
+        care_level: h.care_level,
+        available: h.available,
         latitude: h.latitude,
         longitude: h.longitude,
         general_beds_available: h.general_beds_available,
@@ -67,23 +154,26 @@ export async function runDispatchPipeline(
       latitude: a.latitude,
       longitude: a.longitude,
       equipment: a.equipment,
+      carrier: a.carrier,
+      driver_name: a.driver_name,
+      driver_phone: a.driver_phone,
     })),
-  });
-
-  if (result.status !== "DISPATCHED" || !result.hospital || !result.ambulance) {
-    await prisma.emergencyRequest.update({
-      where: { id: emergency.id },
-      data: {
-        status: "FAILED",
-        severity: (result.severity as never) ?? undefined,
-        emergencyCategory: result.emergency_category ?? undefined,
-      },
     });
-    return { status: "FAILED", failureReason: result.failure_reason, result };
+  } catch (err) {
+    console.error("AI service unreachable — using local auto-assign:", err);
+    result = null;
   }
 
-  // Persist the chosen (dynamically discovered) hospital + ambulance so the
-  // dispatch record has real DB relations.
+  // GUARANTEED ASSIGNMENT: if the AI service failed or returned no assignment,
+  // the local dispatcher assigns hospital + ambulance deterministically.
+  if (!result || result.status !== "DISPATCHED" || !result.hospital || !result.ambulance) {
+    console.warn("Falling back to local auto-assign for", emergency.id);
+    result = {
+      ...localAutoAssign(emergency.symptoms, emergency.age, lat, lon, hospitals, ambulances),
+      emergency_id: emergency.id,
+    };
+  }
+
   const rh = result.hospital as Record<string, unknown>;
   const ra = result.ambulance as Record<string, unknown>;
 

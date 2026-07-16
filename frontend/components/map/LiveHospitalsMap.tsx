@@ -22,6 +22,8 @@ function icon(color: "red" | "blue" | "grey" | "green" | "orange") {
 export interface NearbyHospital {
   id: string;
   name: string;
+  care_level: "ADVANCED" | "GENERAL" | "BASIC";
+  services_source: "live" | "estimated";
   address: string;
   latitude: number;
   longitude: number;
@@ -31,6 +33,10 @@ export interface NearbyHospital {
   icu_beds_available: number;
   ventilators_available: number;
   specializations: string[];
+}
+
+function careLabel(cl: NearbyHospital["care_level"]) {
+  return cl === "ADVANCED" ? "🏆 Advanced care" : cl === "BASIC" ? "⚕ Basic clinic" : "General hospital";
 }
 
 function FlyTo({ coords }: { coords: [number, number] | null }) {
@@ -110,8 +116,12 @@ export default function LiveHospitalsMap({
           <Marker key={h.id} position={[h.latitude, h.longitude]} icon={icon(h.available ? "green" : "grey")}>
             <Popup>
               🏥 <b>{h.name}</b> — {h.available ? "✅ AVAILABLE" : "⛔ FULL"}<br />
+              <b>{careLabel(h.care_level)}</b><br />
               Beds {h.general_beds_available} · ICU {h.icu_beds_available} · Vent {h.ventilators_available}<br />
-              <span style={{ fontSize: 11 }}>{h.specializations.join(", ")}</span><br />
+              <span style={{ fontSize: 11 }}>
+                {h.specializations.length ? h.specializations.join(", ") : "no emergency specialties"}
+                {" "}({h.services_source === "live" ? "✓ live data" : "estimated"})
+              </span><br />
               <b>{h.distance_km} km away</b>
             </Popup>
           </Marker>
@@ -127,6 +137,7 @@ export default function LiveHospitalsMap({
           {nearest.map((h, i) => (
             <div key={h.id} className={`glass-card rounded-lg p-3 text-body-sm border ${h.available ? "border-secondary/20" : "border-white/5 opacity-60"}`}>
               <p className="font-bold truncate">{i + 1}. {h.name}</p>
+              <p className="text-label-md uppercase text-on-surface-variant/70">{careLabel(h.care_level)}</p>
               <p className="text-on-surface-variant text-label-md mt-1">
                 {h.distance_km} km · Beds {h.general_beds_available} · ICU {h.icu_beds_available}
               </p>
