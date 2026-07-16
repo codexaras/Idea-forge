@@ -209,7 +209,7 @@ export default function HospitalDashboard() {
       }
       pushNotification(
         "Case redirected",
-        `Reason: ${redirectReason}. Dispatch optimiser re-routed patient to ${data.newHospital.name} (ETA ${data.newHospital.etaMin} min).`
+        `Reason: ${redirectReason}. Re-routed to ${data.newHospital.name} (${data.newHospital.distanceKm} km · ETA ${data.newHospital.etaMin} min)${data.newHospital.capacityOverride ? " — capacity override" : ""}${data.newHospital.specialtyMatched === false ? " — specialty unavailable, stabilisation" : ""}.`
       );
       setRedirecting(null);
       if (auth) loadIncidents(auth.code);
@@ -356,7 +356,7 @@ export default function HospitalDashboard() {
                         <p className="mono-id text-[11px] text-on-surface-variant/70">#{inc.emergencyRequest.id.slice(-6).toUpperCase()}</p>
                         <p className="font-display font-semibold text-on-surface leading-snug">{inc.emergencyRequest.emergencyCategory ?? "Assessing"}</p>
                         <p className="text-body-sm text-on-surface-variant mt-0.5">
-                          {inc.emergencyRequest.patientName}, {inc.emergencyRequest.age} · {inc.ambulance.vehicleNo}
+                          {inc.emergencyRequest.patientName}{inc.emergencyRequest.age > 0 ? `, ${inc.emergencyRequest.age}` : ""} · {inc.ambulance.vehicleNo}
                           {inc.emergencyRequest.recordsShared && " · records attached"}
                         </p>
                       </div>
@@ -446,14 +446,14 @@ export default function HospitalDashboard() {
                         {/* Patient snapshot + AI handoff */}
                         <div className={card}>
                           <h4 className="panel-title mb-3"><span className="material-symbols-outlined">badge</span>Patient Snapshot</h4>
-                          <p className="text-body-md font-bold">{e.patientName}, {e.age}</p>
+                          <p className="text-body-md font-bold">{e.patientName}{e.age > 0 ? `, ${e.age}` : " · age not stated"}</p>
                           <p className="text-body-sm text-on-surface-variant">{e.phone} · {e.address}</p>
                           <p className="text-body-sm text-on-surface mt-2"><b>Complaint:</b> {e.symptoms}</p>
                           {e.existingConditions && <p className="text-body-sm text-on-surface-variant mt-1"><b>History:</b> {e.existingConditions}</p>}
                           <div className="mt-3 rounded-lg bg-secondary/5 border border-secondary/20 p-3">
                             <p className="text-label-md uppercase text-secondary font-bold mb-1">AI-Structured Handoff {e.recordsShared ? "· medical records attached" : ""}</p>
                             <p className="text-body-sm text-on-surface-variant">
-                              {e.patientName}, {e.age}. {e.emergencyCategory ?? "Emergency"} — {e.severity ?? "severity pending"} severity (AI-assisted triage). Complaint: {e.symptoms}.
+                              {e.patientName}{e.age > 0 ? `, ${e.age}` : ", age not stated"}. {e.emergencyCategory ?? "Emergency"} — {e.severity ?? "severity pending"} severity (AI-assisted triage). Complaint: {e.symptoms}.
                               {e.medicalSummary ? ` ${e.medicalSummary}.` : " No shared medical records."}
                               {" "}Requested: {pb.resources.slice(0, 3).join(", ")}.
                             </p>

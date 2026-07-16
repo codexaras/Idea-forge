@@ -100,7 +100,7 @@ export async function POST(req: Request) {
     data: {
       patientName: (recordsShared && profile ? profile.name : null) || intake.patient_name || "Unknown (voice call)",
       phone: (recordsShared && profile ? profile.phone : null) || intake.phone || "not provided",
-      age: (recordsShared && profile ? profile.age : null) ?? intake.age ?? 40,
+      age: (recordsShared && profile ? profile.age : null) ?? intake.age ?? 0, // 0 = unknown, never invented
       symptoms: intake.symptoms,
       existingConditions:
         [intake.existing_conditions, recordsShared && profile ? profile.conditions : null].filter(Boolean).join("; ") || null,

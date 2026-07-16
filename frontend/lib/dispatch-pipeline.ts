@@ -46,8 +46,10 @@ function localAutoAssign(
   const capableOpen = pool.filter((h) => h.available && specNeeds.every((s) => h.specializations.includes(s)));
   const open = pool.filter((h) => h.available);
   const hList = capableOpen.length ? capableOpen : open.length ? open : pool;
+  const primaryHit = (h: NearbyHospital) => specNeeds.some((s) => h.primary_specialties.includes(s));
   const hospital = [...hList].sort(
     (a, b) =>
+      (primaryHit(a) ? 0 : 1) - (primaryHit(b) ? 0 : 1) ||
       (a.care_level === "ADVANCED" ? 0 : 1) - (b.care_level === "ADVANCED" ? 0 : 1) ||
       a.distance_km - b.distance_km
   )[0];
@@ -83,7 +85,7 @@ function localAutoAssign(
     patient_latitude: lat,
     patient_longitude: lon,
     hospital: {
-      id: hospital.id, name: hospital.name, address: hospital.address,
+      id: hospital.id, name: hospital.name, address: hospital.address, phone: hospital.phone,
       latitude: hospital.latitude, longitude: hospital.longitude,
       general_beds_available: hospital.general_beds_available,
       icu_beds_available: hospital.icu_beds_available,
@@ -160,6 +162,8 @@ export async function runDispatchPipeline(
         address: h.address,
         care_level: h.care_level,
         available: h.available,
+        phone: h.phone,
+        primary_specialties: h.primary_specialties,
         latitude: h.latitude,
         longitude: h.longitude,
         general_beds_available: h.general_beds_available,
@@ -199,10 +203,11 @@ export async function runDispatchPipeline(
   const rh = result.hospital as Record<string, unknown>;
   const ra = result.ambulance as Record<string, unknown>;
 
+  const hospitalPhone = (rh.phone as string) || null;
   const hospital = await prisma.hospital.create({
     data: {
       name: String(rh.name),
-      address: String(rh.address ?? ""),
+      address: `${String(rh.address ?? "")}${hospitalPhone ? ` · Ph ${hospitalPhone}` : ""}`,
       latitude: Number(rh.latitude),
       longitude: Number(rh.longitude),
       resources: {

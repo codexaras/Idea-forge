@@ -14,6 +14,8 @@ class HospitalCandidate(BaseModel):
     address: str = ""
     care_level: str = "GENERAL"  # ADVANCED | GENERAL | BASIC
     available: bool = True
+    phone: Optional[str] = None
+    primary_specialties: List[str] = []
     latitude: float
     longitude: float
     general_beds_available: int = 0

@@ -16,9 +16,12 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
     <div className="min-h-screen bg-base">
       <aside className="h-screen w-64 fixed left-0 top-0 bg-surface/80 backdrop-blur-xl border-r border-white/10 shadow-xl flex-col py-6 z-50 hidden lg:flex">
         <div className="px-6 mb-8">
-          <h1 className="font-display text-headline-md font-bold text-primary tracking-tight">PulseDispatch<span className="text-on-surface-variant/60"> AI</span></h1>
-          <p className="text-on-surface-variant text-[10px] tracking-widest uppercase mt-1 font-semibold">
-            Emergency Ops Center
+          <h1 className="font-display text-headline-md font-bold tracking-tight flex items-baseline gap-1.5">
+            <span className="text-on-surface">Jeevan</span><span className="text-primary -ml-1.5">Setu</span>
+            <span className="num text-[10px] font-semibold text-on-primary-container bg-primary-container rounded px-1.5 py-0.5 tracking-widest self-center">112</span>
+          </h1>
+          <p className="text-on-surface-variant text-[10px] tracking-[0.22em] uppercase mt-1 font-semibold">
+            Bridge of Life · Ops Centre
           </p>
         </div>
         <nav className="flex-1 space-y-1">
@@ -56,7 +59,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
 
       <header className="fixed top-0 right-0 w-full lg:w-[calc(100%-16rem)] h-16 bg-surface/60 backdrop-blur-lg border-b border-white/10 flex items-center justify-between px-4 z-40">
         <div className="flex items-center gap-6">
-          <span className="lg:hidden font-display text-headline-md font-bold text-primary tracking-tight">PulseDispatch</span>
+          <span className="lg:hidden font-display text-headline-md font-bold tracking-tight"><span className="text-on-surface">Jeevan</span><span className="text-primary">Setu</span></span>
           <span className="hidden lg:block text-label-md uppercase text-primary border-b-2 border-primary pb-1 font-bold">
             {title ?? "Active Alerts"}
           </span>

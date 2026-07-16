@@ -13,6 +13,11 @@ export interface NearbyHospital {
   name: string;
   care_level: CareLevel;
   services_source: "live" | "estimated";
+  phone: string;
+  phone_source: "live" | "simulated";
+  /** Specialties this facility is actually KNOWN for (name/live data) — used to
+   *  differentiate a Heart Institute from a general hospital. */
+  primary_specialties: string[];
   address: string;
   latitude: number;
   longitude: number;
@@ -102,6 +107,10 @@ function classifyCareLevel(name: string, liveHints: string[], rand: () => number
   return "GENERAL";
 }
 
+function demoPhone(rand: () => number) {
+  return `+91 ${20 + Math.floor(rand() * 70)}${String(Math.floor(rand() * 9000000) + 1000000)}`;
+}
+
 function buildHospital(
   id: string,
   name: string,
@@ -110,7 +119,8 @@ function buildHospital(
   hlon: number,
   plat: number,
   plon: number,
-  liveHints: string[]
+  liveHints: string[],
+  livePhone?: string | null
 ): NearbyHospital {
   const rand = seededRand(id + name);
   const care_level = classifyCareLevel(name, liveHints, rand);
@@ -118,6 +128,7 @@ function buildHospital(
 
   // Services: live data first, then capability floor by facility class.
   const liveSpecs = deriveLiveSpecs(name, liveHints);
+  const primary_specialties = [...liveSpecs];
   const services_source: "live" | "estimated" = liveSpecs.length > 0 ? "live" : "estimated";
   let specializations: string[] = [];
   if (care_level === "ADVANCED") {
@@ -131,11 +142,15 @@ function buildHospital(
     specializations = []; // BASIC clinics: no emergency specialities
   }
 
+  const phone = livePhone && livePhone.trim() ? livePhone.trim() : demoPhone(rand);
   return {
     id,
     name,
     care_level,
     services_source,
+    phone,
+    phone_source: livePhone && livePhone.trim() ? "live" : "simulated",
+    primary_specialties,
     address,
     latitude: hlat,
     longitude: hlon,
@@ -161,7 +176,7 @@ async function tomtomHospitals(lat: number, lon: number, radiusM: number): Promi
   return (data.results ?? []).map(
     (r: {
       id: string;
-      poi: { name?: string; categories?: string[]; classifications?: { names?: { name?: string }[] }[] };
+      poi: { name?: string; phone?: string; categories?: string[]; classifications?: { names?: { name?: string }[] }[] };
       address?: { freeformAddress?: string };
       position: { lat: number; lon: number };
     }) => {
@@ -177,7 +192,8 @@ async function tomtomHospitals(lat: number, lon: number, radiusM: number): Promi
         r.position.lon,
         lat,
         lon,
-        hints
+        hints,
+        r.poi?.phone ?? null
       );
     }
   );
@@ -212,7 +228,8 @@ async function overpassHospitals(lat: number, lon: number, radiusM: number): Pro
         hlon,
         lat,
         lon,
-        hints
+        hints,
+        el.tags?.phone ?? el.tags?.["contact:phone"] ?? null
       );
     })
     .filter(Boolean) as NearbyHospital[];
@@ -224,11 +241,11 @@ function syntheticHospitals(lat: number, lon: number): NearbyHospital[] {
     const rand = seededRand(name + i);
     const hlat = lat + (rand() - 0.5) * 0.09;
     const hlon = lon + (rand() - 0.5) * 0.09;
-    return buildHospital(`sim-${i}`, name, "Near incident location", hlat, hlon, lat, lon, []);
+    return buildHospital(`sim-${i}`, name, "Near incident location", hlat, hlon, lat, lon, [], null);
   });
 }
 
-export async function fetchNearbyHospitals(lat: number, lon: number, radiusKm = 12): Promise<NearbyHospital[]> {
+async function fetchRing(lat: number, lon: number, radiusKm: number): Promise<NearbyHospital[]> {
   const radiusM = radiusKm * 1000;
   let hospitals: NearbyHospital[] = [];
   try {
@@ -241,8 +258,22 @@ export async function fetchNearbyHospitals(lat: number, lon: number, radiusKm = 
       hospitals = hospitals.concat(osm.filter((h) => !seen.has(h.name.toLowerCase())));
     } catch { /* fall through */ }
   }
+  return hospitals;
+}
+
+export async function fetchNearbyHospitals(lat: number, lon: number, radiusKm = 12): Promise<NearbyHospital[]> {
+  // ADAPTIVE SEARCH: start local, then widen the circle until the area
+  // contains a full-capability hospital — the right care beats the short drive.
+  let hospitals = await fetchRing(lat, lon, radiusKm);
+  for (const wider of [25, 50]) {
+    const capableOpen = hospitals.some((h) => h.care_level === "ADVANCED" && h.available);
+    if (hospitals.length >= 4 && capableOpen) break;
+    const more = await fetchRing(lat, lon, wider).catch(() => [] as NearbyHospital[]);
+    const seen = new Set(hospitals.map((h) => h.name.toLowerCase()));
+    hospitals = hospitals.concat(more.filter((h) => !seen.has(h.name.toLowerCase())));
+  }
   if (hospitals.length === 0) hospitals = syntheticHospitals(lat, lon);
-  hospitals = hospitals.sort((a, b) => a.distance_km - b.distance_km).slice(0, 12);
+  hospitals = hospitals.sort((a, b) => a.distance_km - b.distance_km).slice(0, 16);
 
   // CAPABILITY GUARANTEE: every service area must contain at least one
   // ADVANCED (full-capability) hospital — mirror of real referral networks.

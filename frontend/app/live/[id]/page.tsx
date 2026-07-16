@@ -70,6 +70,50 @@ function interpolate(coords: [number, number][] | undefined | null, from: [numbe
   return { lat: path[path.length - 1][1], lon: path[path.length - 1][0] };
 }
 
+function firstAid(category?: string | null): string[] {
+  const c = (category ?? "").toLowerCase();
+  if (c.includes("cardiac") || c.includes("heart"))
+    return [
+      "Help the person sit down, knees bent, leaning slightly forward — keep them calm and still",
+      "Loosen tight clothing around the neck and chest",
+      "If they become unresponsive and stop breathing normally, start chest compressions — hard and fast in the centre of the chest",
+      "Do not give food or water; do not leave them alone",
+    ];
+  if (c.includes("stroke"))
+    return [
+      "Note the time symptoms started — the hospital team will ask",
+      "Lay the person on their side with head slightly raised; nothing to eat or drink",
+      "Keep them still and calm; loosen tight clothing",
+      "If unresponsive, check breathing and keep the airway clear",
+    ];
+  if (c.includes("trauma") || c.includes("injury"))
+    return [
+      "Do NOT move the injured limb or try to straighten it — keep it exactly as it is",
+      "Support the limb with a cushion, rolled cloth or makeshift splint",
+      "Press firmly with clean cloth on any bleeding wound",
+      "Keep the person warm and still; watch for dizziness or pale skin",
+    ];
+  if (c.includes("respiratory") || c.includes("breath"))
+    return [
+      "Sit the person upright — do not lay them flat",
+      "Loosen tight clothing; open a window for fresh air",
+      "If they have a prescribed inhaler, help them use it",
+      "Keep them calm — slow breathing together helps",
+    ];
+  if (c.includes("burn"))
+    return [
+      "Cool the burn under cool running water for 20 minutes — no ice",
+      "Remove rings/watches near the burn before swelling starts",
+      "Cover loosely with clean cling film or a clean cloth — no creams, no bursting blisters",
+    ];
+  return [
+    "Keep the person calm, comfortable and warm",
+    "Do not give food, water or medicines unless prescribed",
+    "Watch their breathing and responsiveness until the crew arrives",
+    "Keep the phone line free — the ambulance crew may call you",
+  ];
+}
+
 const PHASE_LABEL: Record<SimPhase, string> = {
   to_patient: "EN ROUTE TO PATIENT",
   at_patient: "ARRIVED — PICKING UP PATIENT",
@@ -144,7 +188,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
       lastPhaseRef.current = sim.phase;
       const unit = d.ambulance.vehicleNo;
       if (sim.phase === "to_patient") {
-        pushNotificationOnce(`${id}-assigned`, "Ambulance assigned", `${unit} is on the way to you · ETA ${d.ambulanceToPatientMin} min · Driver: ${d.ambulance.driverName ?? "paramedic"}`);
+        pushNotificationOnce(`${id}-assigned`, "Ambulance assigned", `${unit} on the way · ETA ${d.ambulanceToPatientMin} min · Driver ${d.ambulance.driverName ?? "paramedic"} → ${d.hospital.name}`);
         fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "EN_ROUTE_TO_PATIENT" }) }).catch(() => undefined);
       } else if (sim.phase === "at_patient") {
         pushNotificationOnce(`${id}-arrived`, "Ambulance has reached you", `${unit} has arrived at your location. Crew is picking up the patient.`);
@@ -251,7 +295,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Patient</label>
-                  <p className="text-body-md">{data.patientName}, {data.age}</p>
+                  <p className="text-body-md">{data.patientName}{data.age > 0 ? `, ${data.age}` : ""}</p>
                 </div>
                 <div>
                   <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Assigned Unit</label>
@@ -260,7 +304,15 @@ export default function LiveOps({ params }: { params: { id: string } }) {
               </div>
               <div>
                 <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Destination</label>
-                <p className="text-body-md text-secondary">{d?.hospital.name ?? "—"}</p>
+                <p className="text-body-md text-secondary font-bold">{d?.hospital.name ?? "—"}</p>
+                {(() => {
+                  const ph = d?.hospital.address?.match(/Ph (\+?[\d ]{8,16})/)?.[1];
+                  return ph ? (
+                    <a href={`tel:${ph}`} className="num text-body-sm text-secondary flex items-center gap-1">
+                      <span className="material-symbols-outlined" style={{ fontSize: 15 }}>call</span>{ph}
+                    </a>
+                  ) : null;
+                })()}
                 {d?.hospital.resources?.specializations && d.hospital.resources.specializations.length > 0 && (
                   <p className="text-label-md uppercase text-on-surface-variant mt-0.5">
                     ✓ Matched care: {d.hospital.resources.specializations.join(" · ")}
@@ -283,6 +335,18 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                   )}
                 </div>
               )}
+              <div className="bg-primary/5 border border-primary/20 rounded-lg p-4">
+                <label className="panel-title mb-2"><span className="material-symbols-outlined">healing</span>While You Wait — First Aid</label>
+                <ol className="space-y-1.5 list-none">
+                  {firstAid(data.emergencyCategory).map((step, i) => (
+                    <li key={i} className="text-body-sm text-on-surface-variant flex gap-2">
+                      <span className="num text-primary font-bold shrink-0">{i + 1}.</span>
+                      <span>{step}</span>
+                    </li>
+                  ))}
+                </ol>
+                <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/50 mt-2">General guidance only — follow the crew&apos;s instructions on arrival</p>
+              </div>
               {data.recordsShared && data.medicalSummary && (
                 <div className="bg-secondary/5 border border-secondary/20 rounded-lg p-4">
                   <label className="text-label-md uppercase text-secondary block mb-2 font-bold">🩺 Medical Records Shared With Hospital</label>

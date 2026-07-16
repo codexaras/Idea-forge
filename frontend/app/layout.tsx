@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "PulseDispatch AI | Emergency Response",
+  title: "JeevanSetu 112 | Bridge of Life — Emergency Response",
   description:
-    "AI-powered emergency response: autonomous assessment, hospital matching and ambulance dispatch. Hackathon demo — not a certified medical device.",
+    "JeevanSetu — the bridge of life. Autonomous AI emergency response: any-language voice SOS, capability-matched hospitals, live ambulance dispatch. Hackathon demo — not a certified medical device.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

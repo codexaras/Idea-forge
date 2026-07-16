@@ -1,98 +1,175 @@
-# PulseDispatch AI (AAIPS1) — Automated Medical Emergency Response & Ambulance Dispatch
+# JeevanSetu 112 — जीवनसेतु · The Bridge of Life
 
-A fully autonomous AI dispatcher: assesses emergency severity (Gemini 2.5 Flash),
-matches hospitals with open beds, selects the closest available ambulance,
-calculates routes/ETAs (OSRM), and dispatches — no human dispatcher.
+**Autonomous AI Emergency Response & Ambulance Dispatch**
 
-**Hackathon demo — not a certified medical device.**
+**AAIPS1 hackathon build.** An independent AI agent that acts as a fully automated 112/108-style
+dispatcher: it hears the emergency in any language, assesses severity, finds the medically
+correct hospital (not just the nearest one), sends the right ambulance with the right
+equipment, and keeps both the patient and the hospital informed live — with zero human dispatcher.
 
-## Stack
+> Hackathon demonstration. AI-assisted triage — **not a certified medical device**.
+> Bed availability, ambulance fleets and driver identities are simulated; hospitals,
+> locations, specialties and phone numbers come from live map data where published.
 
-Next.js 14 (App Router, TypeScript, Tailwind) · Prisma + Neon PostgreSQL ·
-FastAPI + LangGraph · Gemini 2.5 Flash · Nominatim · OSRM · Leaflet + OpenStreetMap
+---
 
-## Prerequisites
+## 1. Tech Stack
 
-- Node.js 18+ (https://nodejs.org)
-- Python 3.10+ (https://python.org — check "Add to PATH" during install)
+| Layer | Technology |
+|---|---|
+| Frontend | Next.js 14 (App Router) · React 18 · TypeScript · Tailwind CSS |
+| Design | Custom "Critical Ops" dark glassmorphic system · Inter + Space Grotesk · Material Symbols |
+| Maps | Leaflet + react-leaflet · CARTO dark tiles · custom SVG-style markers |
+| Backend API | Next.js Route Handlers (REST) · Zod validation |
+| AI Service | Python · FastAPI · **LangGraph** (agent orchestration) · Uvicorn |
+| LLM | **Gemini 2.5 Flash** (structured JSON: triage, voice intake, self/other detection) |
+| Database | **Neon PostgreSQL** (serverless) · Prisma ORM |
+| Voice | Web Speech API (live transcript) + Gemini audio understanding (any language) |
+| External APIs | TomTom (POI search + live-traffic routing) · OpenStreetMap Overpass · Nominatim · OSRM |
 
-## Quick start (Windows)
+## 2. External APIs & What They Do
 
-1. Double-click **`setup.bat`** (one time — installs deps, creates the Python
-   venv for LangGraph, pushes the schema to Neon and seeds demo data).
-2. Double-click **`start-all.bat`** — opens http://localhost:3000
+- **TomTom Search** — real hospitals (name, address, phone, category) around any coordinates.
+- **TomTom Routing** (`traffic=true`) — live-traffic ETAs for both route legs.
+- **OSM Overpass** — fallback hospital source + `healthcare:speciality` / `emergency` / `phone` tags.
+- **Nominatim** — address → coordinates when no GPS.
+- **OSRM** — routing fallback when TomTom is unavailable; haversine straight-line as last resort.
+- **Gemini API** — all language understanding (rule-based fallbacks everywhere; the system never hard-fails).
 
-## Manual start
+## 3. The Multi-Agent Workflow (LangGraph)
 
-```bash
-# Terminal 1 — AI service
-cd ai-service
-python -m venv venv
-venv\Scripts\pip install -r requirements.txt
-venv\Scripts\uvicorn app:app --port 8000
-
-# Terminal 2 — Frontend
-cd frontend
-npm install
-npx prisma db push && npm run db:seed
-npm run dev
+```
+Voice/Form ──▶ /voice-intake ──▶ POST /dispatch (FastAPI)
+                                        │
+              ┌─────────────────────────▼──────────────────────────┐
+              │  LangGraph state machine (conditional edges)       │
+              │                                                    │
+              │  1. assessment_node      Gemini triage → severity, │
+              │     category, required resources, patients_count  │
+              │  2. hospital_matching    capability-first tiers    │
+              │  3. ambulance_matching   equipment-matched units,  │
+              │     multi-unit for mass casualty                   │
+              │  4. routing_node         TomTom→OSRM→haversine     │
+              │  5. dispatcher_node      final structured decision │
+              │  (any failure → graceful fallback, never dead-end) │
+              └────────────────────────────────────────────────────┘
+                                        │
+      Next.js pipeline persists to Neon: Emergency → Dispatch → Hospital → Ambulance
+      (guaranteed local auto-assign if the AI service is unreachable)
 ```
 
-## Environment
+### What each agent does
+1. **Voice Intake Agent** — any-language audio/transcript → structured fields (name, age *or unknown*,
+   symptoms in English, address, `patients_count`, `for_self`). `for_self` decides — from the caller's own
+   grammar — whether saved medical records may be shared with the hospital (privacy by language).
+2. **Assessment Agent** — severity (LOW→CRITICAL), category (cardiac/stroke/trauma-ortho/respiratory/burn),
+   required resources; multilingual rule-based fallback (e.g. "haddi toot gayi" → orthopaedic trauma).
+3. **Hospital Matching Agent** — see algorithm below.
+4. **Ambulance Matching Agent** — maps medical need → required instruments (cardiac→defibrillator/ECG,
+   respiratory→ventilator, fracture→trauma kit, burns→burn kit) and picks the closest **fully equipped**
+   unit (tiers: full → partial → any). Hospital-stationed units compete with the city fleet on ETA.
+   `patients_count > 1` → up to 4 units dispatched as a convoy.
+5. **Dispatcher Agent** — assembles the final decision: hospital, unit(s), both routes, reasons.
 
-- `frontend/.env` — `DATABASE_URL` (Neon), `AI_SERVICE_URL`
-- `ai-service/.env` — `GEMINI_API_KEY`, `GEMINI_MODEL`, OSRM/Nominatim URLs,
-  `TRAFFIC_MULTIPLIER` (simulated traffic factor), optional `TOMTOM_API_KEY` —
-  set it (free at developer.tomtom.com) to get REAL live-traffic ETAs; the
-  routing adapter automatically switches TomTom → OSRM → straight-line
+## 4. Hospital Selection Algorithm (capability > proximity)
 
-If the Gemini key is missing/invalid the service automatically falls back to
-rule-based triage, and if OSRM is unreachable it falls back to straight-line
-ETA estimates — the demo never hard-fails.
+Hospitals are discovered live around the incident with **adaptive radius**: 12 km → 25 km → 50 km,
+widening until the area contains an open full-capability hospital. Each facility is classified:
 
-## 🎤 Voice SOS (any language)
+- **ADVANCED** (multi-speciality/institute/trauma centre) — guaranteed cardiac + trauma + stroke floor
+- **GENERAL** — trauma baseline, other specialties probabilistic
+- **BASIC** (clinic/nursing home/diagnostic lab) — never receives HIGH/CRITICAL patients
 
-A dying patient can't fill a form. Open **http://localhost:3000/voice**, tap the
-mic, and speak in ANY language (Hindi, Telugu, English…). Gemini transcribes the
-audio, translates it, extracts patient details, your device GPS provides the
-location, and the same autonomous dispatch flow runs — zero typing.
+Selection tiers (first match wins, distance breaks ties, ADVANCED preferred):
+1. Open hospital with the **exact required specialty** (e.g. cardiac unit for a heart attack)
+2. Any open full hospital (stabilisation) — specialty unavailable nearby
+3. **Capacity override** — every hospital full ⇒ nearest capable ER is alerted anyway (diversion rules)
+4. Basic clinic — only for LOW severity with no specialty need
 
-- Voice SOS is the home page (http://localhost:3000): tap the mic, and the map
-  below already shows your live GPS location and all nearby hospitals with beds.
-- Requires a valid `GEMINI_API_KEY` for speech understanding.
-- If Gemini is unavailable, the browser transcript (Chrome) is used as backup;
-  worst case the call is dispatched as an unknown emergency at your GPS location.
-- Endpoint: `POST /voice-intake` (FastAPI), `POST /api/voice-emergency` (Next.js).
+Every choice ships with a human-readable `match_reason` shown on the hospital dashboard
+("Offers cardiac care with beds available" / "⚠ CAPACITY OVERRIDE…").
 
-## Screens (PulseDispatch "Critical Ops" design system)
+## 5. Route & ETA Algorithm
 
-| Route | Screen |
+1. **TomTom Routing** with live traffic (key present) → real congestion-aware ETA, full geometry.
+2. **OSRM** fallback → road route + duration × configurable `TRAFFIC_MULTIPLIER`.
+3. **Haversine** last resort → distance × 1.4 road factor ÷ 40 km/h urban speed.
+
+Two legs are computed: ambulance→patient and patient→hospital. The live view replays the
+journey along the real geometry (demo time compression 6×) with phase transitions:
+`EN ROUTE → PICKUP → TO HOSPITAL → ARRIVED`, each persisted to Neon and notified.
+
+## 6. Website Workflow
+
+**Patient (SOS):** open site → GPS locked instantly + nearby hospitals mapped (tap-to-move pin
+for incidents elsewhere) → tap mic, speak any language (live transcript, auto engine swap
+EN↔HI) → 2 s of silence ⇒ auto-dispatch → live screen: moving ambulance, 4-step timeline,
+counting ETA, driver name + phone, hospital name + phone, **first-aid steps for the specific
+problem**, records-shared confirmation → milestone notifications through to hospital arrival.
+
+**Hospital (Command Centre):** sign in with the unique access ID issued per hospital (server-side
+enforced — no hospital can read another's cases) → metrics (incoming, critical, next ETA, beds,
+freshness) → incoming queue with live ETAs → case panel: patient snapshot, AI-structured handoff
+(+ shared medical records), inbound unit + crew, required-resource ✓/— badges, why-this-hospital →
+**Accept** (emergency-specific readiness checklist → Mark Team Ready) or **Redirect** with reason
+(dispatch optimiser instantly re-routes to the next suitable hospital) → incident timeline.
+
+**Ops Dashboard:** city-wide view — active emergencies, severity, fleet status, hospital capacity
+with 🚑 AMBULANCE INBOUND alerts on the receiving hospital.
+
+## 7. Feature List
+
+- Voice SOS in any language · live transcript · auto language switch · auto-dispatch on 2 s silence
+- Editable-transcript fallback when speech is unclear — the flow never dead-ends
+- Optional medical profile (blood group, conditions, meds, allergies) — attached **only** when the
+  caller is the patient (detected from their own words in any language); private otherwise
+- Live hospitals anywhere on Earth (TomTom/OSM) with real specialties + phone numbers, availability simulated
+- Capability-first hospital matching, capacity override, adaptive 12/25/50 km search
+- Equipment-matched ambulance classes (ALS-Cardiac / ALS / Trauma / BLS + hospital ALS-H units)
+- Mass-casualty detection ("char log ghayal" → 4) with multi-unit convoy dispatch
+- Driver identity: carrier, name, tap-to-call phone
+- Live tracking: moving unit on real route geometry, countdown ETA, status timeline
+- Notification centre: bell + toasts + native browser notifications at every milestone
+- Per-emergency first-aid instructions while waiting
+- Hospital Command Centre with ID-based access control, accept/conditional redirect, readiness workflow
+- Guaranteed local auto-assign if the AI service is down — a dispatch always completes
+- Age never invented — unknown stays unknown across all views
+
+## 8. Setup & Run
+
+Prereqs: Node 18+, Python 3.10+, a Neon Postgres URL, Gemini API key, TomTom key (optional but recommended).
+
+```
+frontend/.env        DATABASE_URL, AI_SERVICE_URL=http://localhost:8000, TOMTOM_API_KEY
+ai-service/.env      GEMINI_API_KEY, GEMINI_MODEL=gemini-2.5-flash, TOMTOM_API_KEY,
+                     OSRM_BASE_URL, NOMINATIM_BASE_URL, TRAFFIC_MULTIPLIER
+```
+
+**One-click (Windows):** `start-all.bat` — installs deps, generates Prisma client, pushes schema
+to Neon, creates the Python venv, starts both servers with live reload, opens the site.
+
+Manual: `cd frontend && npm i && npx prisma db push && npm run dev` ·
+`cd ai-service && python -m venv venv && venv\Scripts\pip install -r requirements.txt &&
+venv\Scripts\python -m uvicorn app:app --port 8000 --reload`
+
+URLs: app `http://localhost:3000` · AI docs `http://localhost:8000/docs` · hospital `/hospital`
+
+## 9. API Surface
+
+| Endpoint | Purpose |
 |---|---|
-| `/` | Landing — hero, Voice SOS mic, live GPS + nearby-hospitals map, workflow |
-| `/dispatch` | Emergency Request Intake (typed form, GPS button) |
-| `/live/[id]` | Live Operations — full-screen dark map, active incident panel, fleet status, hospital capacity |
-| `/dashboard` | Ops dashboard — stat cards, emergency request table, capacity bars, fleet, live map |
+| `POST /api/emergency` · `POST /api/voice-emergency` | intake (form / voice) → full dispatch |
+| `GET /api/emergencies` · `GET/PATCH /api/emergencies/[id]` | cases + live status progression |
+| `GET /api/hospitals/nearby?lat&lon` | live capability-classified hospitals |
+| `GET /api/ambulances` | fleet state |
+| `POST /api/profile` · `GET /api/profile?id` | medical profile |
+| `POST /api/hospital/login` · `GET /api/hospital/incidents?code` · `POST /api/hospital/redirect` | hospital command (ID-gated) |
+| FastAPI: `GET /health` · `POST /assess` · `POST /dispatch` · `POST /voice-intake` | AI agents |
 
-Dark glassmorphic ops-center UI · Inter + Material Symbols · CARTO dark map tiles.
+## 10. Demo Script (2 minutes)
 
-## Demo flow
-
-1. Open http://localhost:3000 → **Report Emergency**
-2. Try: *"severe chest pain and difficulty breathing"*, age 67, address
-   "Banjara Hills, Hyderabad" (seed data is around Hyderabad — edit
-   `frontend/prisma/seed.ts` to change city)
-3. Watch the AI assess → match hospital → pick ambulance → route → dispatch
-4. Result page shows severity, hospital, ambulance, ETAs and both routes on the map
-5. **Dashboard** shows live emergencies, hospital beds and fleet status (5s polling)
-
-## Endpoints
-
-| Service | Endpoint |
-|---|---|
-| Next.js | `POST /api/emergency`, `GET /api/emergencies`, `GET /api/emergencies/[id]`, `GET /api/hospitals`, `GET /api/ambulances`, `GET /api/health` |
-| FastAPI | `GET /health`, `POST /assess`, `POST /dispatch` (docs at http://localhost:8000/docs) |
-
-## Architecture
-
-See `docs-handoff/` for the full specification (architecture, DB design,
-LangGraph workflow, acceptance criteria).
+1. Say: *"mujhe seene me tez dard ho raha hai"* → silence 2 s → CRITICAL cardiac, records attached,
+   ALS-Cardiac unit, cardiac-capable hospital, first-aid on screen, ambulance driving on the map.
+2. Hospital tab → sign in with issued ID → case pending → Accept → tick checklist → Team Ready.
+3. Say: *"road accident, char log ghayal hai"* → 4-unit trauma convoy, ortho-capable hospital.
+4. Redirect a case with "No ICU bed" → optimiser re-routes live. Close on the notification trail.

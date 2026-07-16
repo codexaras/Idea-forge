@@ -49,8 +49,15 @@ def select_hospital(
     def dist(h: Dict[str, Any]) -> float:
         return haversine_km(patient_lat, patient_lon, h["latitude"], h["longitude"])
 
+    def primary_match(h: Dict[str, Any]) -> bool:
+        prim = {s.lower() for s in h.get("primary_specialties", [])}
+        return bool(needed & prim)
+
     def rank_key(h: Dict[str, Any]):
-        return (CARE_RANK.get(_care(h), 1), dist(h))
+        # A facility KNOWN for the needed specialty beats a generic big
+        # hospital — this is what sends cardiac cases to the heart institute
+        # and fractures to the ortho/trauma centre, not one hospital for all.
+        return (0 if primary_match(h) else 1, CARE_RANK.get(_care(h), 1), dist(h))
 
     def finish(h: Dict[str, Any], reason: str) -> Tuple[Dict[str, Any], None]:
         best = dict(h)
@@ -63,11 +70,13 @@ def select_hospital(
     # Tier 1 — available + offers the exact specialized care required
     t1 = [h for h in full_hospitals if _is_available(h) and _has_resources(h, required_resources)]
     if t1:
-        return finish(
-            sorted(t1, key=rank_key)[0],
-            f"Offers {', '.join(sorted(needed))} care with beds available" if needed
-            else "Suitable emergency care with beds available",
+        best = sorted(t1, key=rank_key)[0]
+        reason = (
+            f"Specialist centre for {', '.join(sorted(needed))} with beds available" if primary_match(best)
+            else f"Offers {', '.join(sorted(needed))} care with beds available" if needed
+            else "Suitable emergency care with beds available"
         )
+        return finish(best, reason)
 
     # Tier 2 — any available full hospital (specialty unavailable nearby)
     t2 = [h for h in full_hospitals if _is_available(h)]

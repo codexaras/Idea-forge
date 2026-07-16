@@ -81,7 +81,7 @@ def rule_based_assessment(symptoms: str, age: int, existing_conditions: Optional
 
     # Age / comorbidity escalation
     order = ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
-    if (age >= 65 or age <= 5 or existing_conditions) and severity != "CRITICAL":
+    if (age >= 65 or (0 < age <= 5) or existing_conditions) and severity != "CRITICAL":
         severity = order[min(order.index(severity) + 1, 3)]
 
     if "chest" in text or "heart" in text or "cardiac" in text:
@@ -93,8 +93,8 @@ def rule_based_assessment(symptoms: str, age: int, existing_conditions: Optional
     elif "breath" in text or "choking" in text:
         category = "Respiratory emergency"
         resources = ["icu_bed", "ventilator", "oxygen"]
-    elif "accident" in text or "crash" in text or "fracture" in text or "bleeding" in text:
-        category = "Trauma / injury"
+    elif any(k in text for k in ("accident", "crash", "fracture", "bleeding", "broken", "bone", "fall", "fell", "injury", "haddi", "toot")):
+        category = "Trauma / injury (orthopaedic)"
         resources = ["general_bed", "trauma"]
     elif "burn" in text:
         category = "Burn injury"
