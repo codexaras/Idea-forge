@@ -52,6 +52,37 @@ const UNIT_CLASSES = [
 ];
 
 const SPECS = ["cardiac", "trauma", "stroke", "pediatric", "burn"];
+
+/** RULE 1 — HARD EXCLUSION (animals only). A veterinary facility can never
+ *  treat a human; everything else stays in the pool and is handled by
+ *  capability CLASSIFICATION instead (Rule 2 in classifyCareLevel).
+ *  `cat` is guarded so "CAT Scan Centre" is not mistaken for a pet clinic. */
+const ANIMAL_EXCLUSION = /\b(vet|veterinary|animal|pet|dog|cat(?!\s*scan)|poultry|zoological|livestock)\b/i;
+
+export function isExcludedFacility(name: string, hints: string[] = []): boolean {
+  return ANIMAL_EXCLUSION.test(`${name} ${hints.join(" ")}`);
+}
+
+/** RULE 2 — human specialty clinics (dental/eye/skin/…) and non-treatment
+ *  facilities (labs/scan centres/pharmacies) are NOT excluded: they are
+ *  classified BASIC, which bars them from cardiac/trauma/stroke dispatch but
+ *  keeps them visible and available as an absolute last-resort stabilization
+ *  point when nothing else exists nearby. */
+const SPECIALTY_CLINIC = /\b(dental|dant|tooth|eye|netra|optical|vision|skin|hair|cosmetic|aesthetic|derma|fertility|ivf|test tube|physio|rehab|ayurved|homeo|homoeo|unani|siddha|naturopath|wellness|spa|slimming|piles|hearing|speech|diagnostic|pathology|path lab|laborator|lab\b|scan|imaging|x-ray|xray)\b/i;
+
+/** IRONCLAD proof of a real full-service hospital. Deliberately strict:
+ *  a bare "Speciality"/"Medical Centre"/"Emergency" in the name is NOT proof —
+ *  those words appear on two-room clinics all over India. */
+const STRONG_GENERAL = /multi.?special|super.?special|medical college|general hospital|government|civil hospital|district hospital|\binstitute\b/;
+
+const SMALL_FACILITY = /clinic|nursing|first aid|dispensary|care home|old age|maternity home|polyclinic|pharmacy|medical store/;
+
+/** Name-level guard shared by ALL dispatch layers: anything clinic-grade by
+ *  name can never be treated as a full hospital, whatever a data source claims. */
+export function isClinicGrade(name: string): boolean {
+  const n = name.toLowerCase();
+  return (SPECIALTY_CLINIC.test(n) || SMALL_FACILITY.test(n)) && !STRONG_GENERAL.test(n);
+}
 const DRIVER_NAMES = ["Ravi Kumar", "Suresh Reddy", "Amit Sharma", "Vijay Singh", "Mohammed Irfan", "Praveen Rao", "Anil Yadav", "Karthik Nair", "Sanjay Patil", "Deepak Verma"];
 
 export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number) {
@@ -97,14 +128,23 @@ function deriveLiveSpecs(name: string, liveHints: string[]): string[] {
   return Array.from(specs);
 }
 
-/** Classify facility capability — a nursing home or small clinic must never be
- *  treated as a cardiac/trauma-capable hospital. */
-function classifyCareLevel(name: string, liveHints: string[], rand: () => number): CareLevel {
+/** DETERMINISTIC classification from real evidence only — no randomness.
+ *  ADVANCED requires proof of class (multi-speciality / institute / medical
+ *  college / government general / known tertiary chains). A plain hospital is
+ *  GENERAL. Clinics and nursing homes are BASIC. */
+function classifyCareLevel(name: string, liveHints: string[]): CareLevel {
   const n = `${name} ${liveHints.join(" ")}`.toLowerCase();
-  if (/clinic|nursing|first aid|dispensary|care home|old age|maternity home|dental|eye |skin|physio|diagnostic|lab|pharmacy/.test(n)) return "BASIC";
-  if (/multi|super|speciality|specialty|institute|medical college|medical cent|trauma|heart|cardiac|apollo|fortis|aiims|nims|yashoda|osmania|general hospital|government hospital|emergency/.test(n)) return "ADVANCED";
-  if (/hospital/.test(n)) return rand() < 0.5 ? "ADVANCED" : "GENERAL";
-  return "GENERAL";
+  const strongProof = STRONG_GENERAL.test(n);
+  // RULE 2: a pure dental/eye/skin/lab facility is BASIC (never cardiac/trauma).
+  // Only ironclad proof (multi-speciality/government/college…) can overrule the
+  // name signal — a bare "Speciality" in the name is NOT enough.
+  if (SPECIALTY_CLINIC.test(n) && !strongProof) return "BASIC";
+  if (SMALL_FACILITY.test(n) && !strongProof) return "BASIC";
+  if (strongProof || /trauma cent|apollo|fortis|max healthcare|manipal|narayana|medanta|aiims|nims|kem\b|lilavati|hinduja|jaslok|breach candy|yashoda|care hospital|osmania|gandhi hospital/.test(n)) return "ADVANCED";
+  // "emergency" tags and "medical centre" names mean a real facility — but NOT
+  // proof of cardiac/stroke/trauma capability. GENERAL: stabilization only.
+  if (/hospital|medical cent|emergency/.test(n)) return "GENERAL";
+  return "BASIC";
 }
 
 function demoPhone(rand: () => number) {
@@ -123,23 +163,25 @@ function buildHospital(
   livePhone?: string | null
 ): NearbyHospital {
   const rand = seededRand(id + name);
-  const care_level = classifyCareLevel(name, liveHints, rand);
+  const care_level = classifyCareLevel(name, liveHints);
   const available = care_level === "BASIC" ? rand() < 0.6 : rand() < 0.9;
 
-  // Services: live data first, then capability floor by facility class.
+  // CAPABILITIES ARE NEVER INVENTED:
+  //  - live data (name / TomTom categories / OSM healthcare:speciality) first;
+  //  - class inference ONLY for proven multi-speciality/institute hospitals,
+  //    whose emergency departments factually handle cardiac/trauma/stroke;
+  //  - a plain hospital gets NO specialty it hasn't declared — it can only be
+  //    chosen for stabilization; clinics get nothing.
   const liveSpecs = deriveLiveSpecs(name, liveHints);
   const primary_specialties = [...liveSpecs];
   const services_source: "live" | "estimated" = liveSpecs.length > 0 ? "live" : "estimated";
   let specializations: string[] = [];
   if (care_level === "ADVANCED") {
-    // A real multi-speciality / institute-class hospital handles the major
-    // emergency lines — this is the capability floor that guarantees correct
-    // problem->hospital categorisation.
-    specializations = Array.from(new Set([...liveSpecs, "cardiac", "trauma", "stroke", ...(rand() < 0.5 ? ["pediatric"] : []), ...(rand() < 0.25 ? ["burn"] : [])]));
+    specializations = Array.from(new Set([...liveSpecs, "cardiac", "trauma", "stroke"]));
   } else if (care_level === "GENERAL") {
-    specializations = Array.from(new Set([...liveSpecs, "trauma", ...(rand() < 0.35 ? ["stroke"] : []), ...(rand() < 0.25 ? ["cardiac"] : [])]));
+    specializations = [...liveSpecs];
   } else {
-    specializations = []; // BASIC clinics: no emergency specialities
+    specializations = [];
   }
 
   const phone = livePhone && livePhone.trim() ? livePhone.trim() : demoPhone(rand);
@@ -169,7 +211,7 @@ async function tomtomHospitals(lat: number, lon: number, radiusM: number): Promi
   if (!key) return [];
   const url =
     `https://api.tomtom.com/search/2/categorySearch/hospital.json` +
-    `?lat=${lat}&lon=${lon}&radius=${radiusM}&limit=15&key=${key}`;
+    `?lat=${lat}&lon=${lon}&radius=${radiusM}&limit=20&categorySet=7321&key=${key}`;
   const res = await fetch(url, { signal: AbortSignal.timeout(6000), cache: "no-store" });
   if (!res.ok) throw new Error(`tomtom ${res.status}`);
   const data = await res.json();
@@ -184,6 +226,7 @@ async function tomtomHospitals(lat: number, lon: number, radiusM: number): Promi
         ...(r.poi?.categories ?? []),
         ...(r.poi?.classifications ?? []).flatMap((c) => (c.names ?? []).map((n) => n.name ?? "")),
       ];
+      if (isExcludedFacility(r.poi?.name ?? "", hints)) return null; // animals only: never
       return buildHospital(
         `tt-${r.id}`,
         r.poi?.name ?? "Hospital",
@@ -196,7 +239,7 @@ async function tomtomHospitals(lat: number, lon: number, radiusM: number): Promi
         r.poi?.phone ?? null
       );
     }
-  );
+  ).filter(Boolean) as NearbyHospital[];
 }
 
 async function overpassHospitals(lat: number, lon: number, radiusM: number): Promise<NearbyHospital[]> {
@@ -216,6 +259,7 @@ async function overpassHospitals(lat: number, lon: number, radiusM: number): Pro
       const hlon = el.lon ?? el.center?.lon;
       if (hlat == null || hlon == null) return null;
       const name = el.tags?.name ?? el.tags?.["name:en"] ?? "Community Hospital";
+      if (isExcludedFacility(name)) return null;
       // LIVE OSM specialty + emergency tags
       const hints: string[] = [];
       if (el.tags?.["healthcare:speciality"]) hints.push(...el.tags["healthcare:speciality"].split(";"));
@@ -275,18 +319,11 @@ export async function fetchNearbyHospitals(lat: number, lon: number, radiusKm = 
   if (hospitals.length === 0) hospitals = syntheticHospitals(lat, lon);
   hospitals = hospitals.sort((a, b) => a.distance_km - b.distance_km).slice(0, 16);
 
-  // CAPABILITY GUARANTEE: every service area must contain at least one
-  // ADVANCED (full-capability) hospital — mirror of real referral networks.
-  if (!hospitals.some((h) => h.care_level === "ADVANCED")) {
-    const g = hospitals.find((h) => h.care_level === "GENERAL") ?? hospitals[0];
-    if (g) {
-      g.care_level = "ADVANCED";
-      g.specializations = Array.from(new Set([...g.specializations, "cardiac", "trauma", "stroke"]));
-    }
-  }
-
-  // DEMO SAFETY NET: guarantee at least two open non-basic hospitals and at
-  // least one open ADVANCED hospital — prefer opening ADVANCED ones first.
+  // DEMO SAFETY NET (beds only — capabilities are NEVER invented):
+  // guarantee at least two non-basic hospitals are accepting patients,
+  // opening class-proven ADVANCED hospitals first. If no specialty centre
+  // exists even at 50 km, the matcher's stabilization tier handles it —
+  // that is the medically correct answer, not a fabricated capability.
   const openHospital = (h: NearbyHospital) => {
     h.available = true;
     h.general_beds_available = Math.max(h.general_beds_available, 5 + Math.floor(Math.random() * 12));
@@ -307,10 +344,10 @@ export async function fetchNearbyHospitals(lat: number, lon: number, radiusKm = 
     if (h.care_level !== "BASIC" && !h.available) { openHospital(h); open++; }
   }
   if (open === 0 && hospitals.length > 0) {
-    const h = hospitals[0];
-    h.care_level = "ADVANCED";
-    h.specializations = ["cardiac", "trauma", "stroke"];
-    openHospital(h);
+    // NEVER promote a clinic: if no real hospital exists in the list, leave it —
+    // the matcher's radius expansion / stabilization tier handles it honestly.
+    const firstReal = hospitals.find((h) => h.care_level !== "BASIC" && !isClinicGrade(h.name));
+    if (firstReal) openHospital(firstReal); // beds only — class untouched
   }
   return hospitals;
 }
@@ -320,7 +357,7 @@ export function generateAmbulances(lat: number, lon: number, count = 8): SimAmbu
   const rand = seededRand(`fleet-${lat.toFixed(2)}-${lon.toFixed(2)}`);
   return Array.from({ length: count }, (_, i) => {
     const angle = rand() * Math.PI * 2;
-    const distKm = 0.8 + rand() * 5;
+    const distKm = 0.5 + rand() * 3.5; // city fleet stays local: 0.5–4 km out
     const cls = UNIT_CLASSES[i % UNIT_CLASSES.length];
     return {
       id: `amb-${i + 1}`,
@@ -343,7 +380,9 @@ export function generateAmbulances(lat: number, lon: number, count = 8): SimAmbu
  */
 export function hospitalAmbulances(hospitals: NearbyHospital[]): SimAmbulance[] {
   return hospitals
-    .filter((h) => h.available && h.care_level !== "BASIC")
+    // Only NEARBY hospitals station a competing unit — a hospital found by the
+    // widened 25/50 km specialty search must not send its ambulance across town.
+    .filter((h) => h.available && h.care_level !== "BASIC" && h.distance_km <= 10)
     .slice(0, 10)
     .map((h, i) => {
       const rand = seededRand(`hamb-${h.id}`);

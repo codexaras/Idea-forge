@@ -1,0 +1,10 @@
+{
+  "name": "jeevansetu-whatsapp-bridge",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Sends real automatic WhatsApp SOS alerts from a linked WhatsApp account",
+  "dependencies": {
+    "whatsapp-web.js": "^1.26.0",
+    "qrcode-terminal": "^0.12.0"
+  }
+}

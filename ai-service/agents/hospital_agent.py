@@ -7,12 +7,31 @@ Safety rules:
    hospital is full, the nearest capable hospital gets a CAPACITY OVERRIDE
    (real-world diversion rules: emergency departments must stabilize).
 """
+import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from tools.routing_client import haversine_km
 
 SPECIAL_NEEDS = {"cardiac", "trauma", "stroke", "pediatric", "burn"}
 CARE_RANK = {"ADVANCED": 0, "GENERAL": 1, "BASIC": 2}
+
+# NAME-LEVEL SAFETY GUARD — the agent's own second opinion. Whatever care level
+# an upstream data source claims, anything clinic-grade BY NAME is demoted to
+# BASIC here, which bars it from every serious dispatch tier below. A heart
+# attack can never be routed to a place literally named "clinic"/"dental"/etc.
+CLINIC_GRADE = re.compile(
+    r"clinic|nursing|first aid|dispensary|care home|old age|maternity|polyclinic"
+    r"|pharmacy|medical store|dental|tooth|\beye\b|netra|optical|vision|skin|hair"
+    r"|cosmetic|aesthetic|derma|fertility|ivf|physio|rehab|ayurved|homeo|unani"
+    r"|siddha|naturopath|wellness|spa|slimming|piles|hearing|speech|diagnostic"
+    r"|pathology|path lab|laborator|\blab\b|scan|imaging|x-?ray",
+    re.I,
+)
+STRONG_GENERAL = re.compile(
+    r"multi.?special|super.?special|medical college|general hospital|government"
+    r"|civil hospital|district hospital|\binstitute\b",
+    re.I,
+)
 
 
 def _is_available(h: Dict[str, Any]) -> bool:
@@ -30,6 +49,9 @@ def _has_resources(h: Dict[str, Any], required: List[str]) -> bool:
 
 
 def _care(h: Dict[str, Any]) -> str:
+    name = str(h.get("name", ""))
+    if CLINIC_GRADE.search(name) and not STRONG_GENERAL.search(name):
+        return "BASIC"  # agent's own demotion — never trust upstream class for clinic-named places
     return str(h.get("care_level", "GENERAL")).upper()
 
 
@@ -83,7 +105,7 @@ def select_hospital(
     if t2:
         return finish(
             sorted(t2, key=rank_key)[0],
-            "Closest available hospital — required specialty unavailable nearby, stabilization possible",
+            "No specialty centre in range — nearest real hospital for stabilization & transfer (golden-hour protocol)",
         )
 
     # Tier 3 — CAPACITY OVERRIDE: every full hospital is at capacity, but a

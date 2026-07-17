@@ -1,0 +1,23 @@
+{
+  "name": "JeevanSetu ✚ — Bridge of Life",
+  "short_name": "JeevanSetu",
+  "description": "AI emergency response: speak in any language, ambulance dispatched automatically.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#020617",
+  "theme_color": "#031427",
+  "shortcuts": [
+    {
+      "name": "Silent SOS — send ambulance now",
+      "short_name": "Silent SOS",
+      "description": "Immediately dispatch an ambulance to your live location, no voice needed",
+      "url": "/?sos=silent",
+      "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }]
+    }
+  ],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

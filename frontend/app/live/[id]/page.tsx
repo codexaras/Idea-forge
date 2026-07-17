@@ -6,6 +6,7 @@ import Link from "next/link";
 import Shell from "@/components/ops/Shell";
 import StatusBadge from "@/components/dashboard/StatusBadge";
 import { pushNotificationOnce, requestNotifyPermission } from "@/lib/notify";
+import { speakDispatch, speakDispatchOnce, speakArrivalOnce, langToBcp47 } from "@/lib/speak";
 
 const EmergencyMap = dynamic(() => import("@/components/map/EmergencyMap"), {
   ssr: false,
@@ -125,8 +126,28 @@ export default function LiveOps({ params }: { params: { id: string } }) {
   const [data, setData] = useState<Emergency | null>(null);
   const [hospitals, setHospitals] = useState<Hospital[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [waContact, setWaContact] = useState<{ name: string; phone: string } | null>(null);
   const [, setTick] = useState(0);
   const lastPhaseRef = useRef<SimPhase | null>(null);
+
+  // Saved emergency contact (from the on-device medical profile) → WhatsApp alert
+  useEffect(() => {
+    const pid = localStorage.getItem("pd_profile_id");
+    if (!pid) return;
+    fetch(`/api/profile?id=${pid}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p) => {
+        const ec: string = p?.emergencyContact ?? "";
+        const m = ec.match(/(\+?\d[\d\s()-]{7,})/);
+        if (m) {
+          const phone = m[1].replace(/[^\d+]/g, "");
+          const name = ec.replace(m[1], "").replace(/[·,\-\s]+$/, "").trim() || "Emergency contact";
+          setWaContact({ name, phone });
+        }
+      })
+      .catch(() => undefined);
+  }, []);
 
   useEffect(() => {
     requestNotifyPermission();
@@ -189,9 +210,13 @@ export default function LiveOps({ params }: { params: { id: string } }) {
       const unit = d.ambulance.vehicleNo;
       if (sim.phase === "to_patient") {
         pushNotificationOnce(`${id}-assigned`, "Ambulance assigned", `${unit} on the way · ETA ${d.ambulanceToPatientMin} min · Driver ${d.ambulance.driverName ?? "paramedic"} → ${d.hospital.name}`);
+        const lang = langToBcp47(typeof window !== "undefined" ? localStorage.getItem("pd_caller_lang") : null);
+        speakDispatchOnce(`${id}-assigned`, lang, unit, Math.max(1, Math.round(d.ambulanceToPatientMin)), d.hospital.name);
         fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "EN_ROUTE_TO_PATIENT" }) }).catch(() => undefined);
       } else if (sim.phase === "at_patient") {
         pushNotificationOnce(`${id}-arrived`, "Ambulance has reached you", `${unit} has arrived at your location. Crew is picking up the patient.`);
+        const lang2 = langToBcp47(typeof window !== "undefined" ? localStorage.getItem("pd_caller_lang") : null);
+        speakArrivalOnce(`${id}-arrived`, lang2);
         fetch(`/api/emergencies/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "PATIENT_PICKED_UP" }) }).catch(() => undefined);
       } else if (sim.phase === "to_hospital") {
         pushNotificationOnce(`${id}-pickup`, "Patient onboard", `Heading to ${d.hospital.name} · ETA ${d.patientToHospitalMin} min. The hospital has been alerted.`);
@@ -215,6 +240,87 @@ export default function LiveOps({ params }: { params: { id: string } }) {
   ];
   const phaseOrder: (SimPhase | "assigned")[] = ["assigned", "at_patient", "to_hospital", "done"];
   const currentIdx = sim ? (sim.phase === "to_patient" ? 0 : phaseOrder.indexOf(sim.phase)) : 0;
+
+  const waMsg = d
+    ? `🚨 EMERGENCY — ${data.patientName} needs help. ${data.emergencyCategory ?? "Medical emergency"}.${plat != null && plon != null ? ` Live location: https://maps.google.com/?q=${plat},${plon}` : ""} Ambulance ${d.ambulance.vehicleNo} (${d.ambulance.driverName ?? "paramedic"}${d.ambulance.driverPhone ? ", " + d.ambulance.driverPhone : ""}) is en route to ${d.hospital.name}. — sent via JeevanSetu ✚`
+    : "";
+  const waButton = waContact && d && (
+    <a
+      href={`https://wa.me/${waContact.phone.replace(/^\+/, "")}?text=${encodeURIComponent(waMsg)}`}
+      target="_blank"
+      rel="noreferrer"
+      className="w-full py-2.5 rounded-lg bg-[#25D366]/15 border border-[#25D366]/40 text-[#4ce07f] font-bold flex items-center justify-center gap-2 hover:bg-[#25D366]/25 transition"
+    >
+      <span className="material-symbols-outlined text-[20px]">forum</span>
+      WhatsApp alert → {waContact.name}
+    </a>
+  );
+
+  // Structured cards — shared by the desktop panel and the mobile sheet
+  const hospPhone = d?.hospital.address?.match(/Ph (\+?[\d ]{8,16})/)?.[1] ?? null;
+  const hospSpecs = d?.hospital.resources?.specializations ?? [];
+  const hospitalCard = d && (
+    <div className="rounded-xl border border-secondary/25 bg-secondary/5 overflow-hidden">
+      <div className="px-4 py-2.5 border-b border-secondary/15 flex items-center gap-2">
+        <span className="material-symbols-outlined text-secondary" style={{ fontSize: 17 }}>local_hospital</span>
+        <span className="text-[10px] uppercase tracking-[0.18em] font-bold text-secondary">Destination Hospital</span>
+      </div>
+      <div className="p-4 space-y-2.5">
+        <p className="font-display text-[17px] font-bold leading-snug text-on-surface">{d.hospital.name}</p>
+        {hospPhone && (
+          <a href={`tel:${hospPhone}`} className="flex items-center justify-between rounded-lg bg-white/5 border border-white/10 px-3 py-2 hover:bg-white/10 transition">
+            <span className="num text-body-sm text-on-surface">{hospPhone}</span>
+            <span className="text-label-md uppercase font-bold text-secondary flex items-center gap-1">
+              <span className="material-symbols-outlined" style={{ fontSize: 15 }}>call</span>Call
+            </span>
+          </a>
+        )}
+        {hospSpecs.length > 0 && (
+          <div>
+            <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/60 mb-1">Matched care</p>
+            <div className="flex flex-wrap gap-1.5">
+              {hospSpecs.map((s) => (
+                <span key={s} className="text-[10px] uppercase tracking-wide font-bold px-2 py-0.5 rounded-full bg-secondary/10 text-secondary border border-secondary/20">✓ {s}</span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+  const ambulanceCard = d && (
+    <div className="rounded-xl border border-tertiary/25 bg-tertiary/5 overflow-hidden">
+      <div className="px-4 py-2.5 border-b border-tertiary/15 flex items-center gap-2">
+        <span className="material-symbols-outlined text-tertiary" style={{ fontSize: 17 }}>ambulance</span>
+        <span className="text-[10px] uppercase tracking-[0.18em] font-bold text-tertiary">Ambulance Unit</span>
+      </div>
+      <div className="p-4 space-y-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/60 mb-0.5">Vehicle No</p>
+            <p className="mono-id text-body-md font-bold text-tertiary truncate">{d.ambulance.vehicleNo}</p>
+          </div>
+          <div className="text-right min-w-0">
+            <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/60 mb-0.5">Service</p>
+            <p className="text-body-sm text-on-surface truncate">{d.ambulance.carrier ?? "108 City EMS Fleet"}</p>
+          </div>
+        </div>
+        <div>
+          <p className="text-[10px] uppercase tracking-widest text-on-surface-variant/60 mb-0.5">Driver</p>
+          <p className="text-body-md font-bold">{d.ambulance.driverName ?? "On-duty paramedic"}</p>
+        </div>
+        {d.ambulance.driverPhone && (
+          <a
+            href={`tel:${d.ambulance.driverPhone}`}
+            className="w-full py-2.5 rounded-lg bg-secondary-container text-on-secondary-container font-bold flex items-center justify-center gap-2 hover:brightness-110 transition"
+          >
+            <span className="material-symbols-outlined mso-fill text-[18px]">call</span>
+            <span className="num text-body-sm">Call driver · {d.ambulance.driverPhone}</span>
+          </a>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <Shell title="Live Operations">
@@ -241,7 +347,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
 
         {/* Left: Active incident */}
         <section className="absolute left-3 top-3 bottom-3 w-[19rem] z-10 pointer-events-none hidden md:block">
-          <div className="glass-panel rounded-xl h-full flex flex-col overflow-hidden pointer-events-auto">
+          <div className="rounded-xl h-full flex flex-col overflow-hidden pointer-events-auto bg-[#0a1322]/[0.97] backdrop-blur-xl border border-white/10 shadow-2xl">
             <div className="p-4 border-b border-white/10 flex justify-between items-center bg-primary/5">
               <div>
                 <h2 className="text-label-md uppercase tracking-widest text-primary font-bold">Active Incident</h2>
@@ -292,49 +398,13 @@ export default function LiveOps({ params }: { params: { id: string } }) {
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Patient</label>
-                  <p className="text-body-md">{data.patientName}{data.age > 0 ? `, ${data.age}` : ""}</p>
-                </div>
-                <div>
-                  <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Assigned Unit</label>
-                  <p className="text-body-md text-tertiary font-bold">{d?.ambulance.vehicleNo ?? "—"}</p>
-                </div>
-              </div>
               <div>
-                <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Destination</label>
-                <p className="text-body-md text-secondary font-bold">{d?.hospital.name ?? "—"}</p>
-                {(() => {
-                  const ph = d?.hospital.address?.match(/Ph (\+?[\d ]{8,16})/)?.[1];
-                  return ph ? (
-                    <a href={`tel:${ph}`} className="num text-body-sm text-secondary flex items-center gap-1">
-                      <span className="material-symbols-outlined" style={{ fontSize: 15 }}>call</span>{ph}
-                    </a>
-                  ) : null;
-                })()}
-                {d?.hospital.resources?.specializations && d.hospital.resources.specializations.length > 0 && (
-                  <p className="text-label-md uppercase text-on-surface-variant mt-0.5">
-                    ✓ Matched care: {d.hospital.resources.specializations.join(" · ")}
-                  </p>
-                )}
+                <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Patient</label>
+                <p className="text-body-md font-bold">{data.patientName}{data.age > 0 ? `, ${data.age}` : ""}</p>
               </div>
-              {d && (
-                <div className="bg-tertiary/5 border border-tertiary/20 rounded-lg p-4">
-                  <label className="panel-title mb-2"><span className="material-symbols-outlined">ambulance</span>Your Ambulance Crew</label>
-                  <p className="text-body-sm text-on-surface-variant">{d.ambulance.carrier ?? "108 City EMS Fleet"}</p>
-                  <p className="text-body-md font-bold mt-1">{d.ambulance.driverName ?? "On-duty paramedic"}</p>
-                  {d.ambulance.driverPhone && (
-                    <a
-                      href={`tel:${d.ambulance.driverPhone}`}
-                      className="mt-3 w-full py-2.5 rounded-lg bg-secondary-container text-on-secondary-container font-bold flex items-center justify-center gap-2 hover:brightness-110 transition"
-                    >
-                      <span className="material-symbols-outlined mso-fill text-[20px]">call</span>
-                      Call driver · {d.ambulance.driverPhone}
-                    </a>
-                  )}
-                </div>
-              )}
+              {hospitalCard}
+              {ambulanceCard}
+              {waButton}
               <div className="bg-primary/5 border border-primary/20 rounded-lg p-4">
                 <label className="panel-title mb-2"><span className="material-symbols-outlined">healing</span>While You Wait — First Aid</label>
                 <ol className="space-y-1.5 list-none">
@@ -367,21 +437,76 @@ export default function LiveOps({ params }: { params: { id: string } }) {
           </div>
         </section>
 
-        {/* Mobile summary */}
+        {/* Mobile bottom sheet — tap to expand full incident detail */}
         <div className="absolute bottom-3 left-3 right-3 z-10 md:hidden">
-          <div className="glass-panel rounded-xl p-4 flex items-center justify-between gap-3">
-            <div>
-              <p className="font-bold">{sim ? PHASE_LABEL[sim.phase] : data.status}</p>
-              <p className="text-body-sm text-on-surface-variant">{d ? `${d.ambulance.vehicleNo} → ${d.hospital.name}` : data.status}</p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {d?.ambulance.driverPhone && (
-                <a href={`tel:${d.ambulance.driverPhone}`} className="w-10 h-10 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center">
-                  <span className="material-symbols-outlined mso-fill text-[20px]">call</span>
-                </a>
-              )}
-              {sim && sim.phase !== "done" && <span className="text-headline-md text-primary font-bold">{Math.max(0.1, sim.remainMin).toFixed(0)}m</span>}
-            </div>
+          <div className="rounded-xl overflow-hidden bg-[#0a1322]/[0.97] backdrop-blur-xl border border-white/10 shadow-2xl">
+            <button onClick={() => setMobileOpen((v) => !v)} className="w-full p-4 flex items-center justify-between gap-3 text-left">
+              <div className="min-w-0">
+                <p className="font-bold truncate">{sim ? PHASE_LABEL[sim.phase] : data.status}</p>
+                <p className="text-body-sm text-on-surface-variant truncate">{d ? `${d.ambulance.vehicleNo} → ${d.hospital.name}` : data.status}</p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {d?.ambulance.driverPhone && (
+                  <a href={`tel:${d.ambulance.driverPhone}`} onClick={(e) => e.stopPropagation()} className="w-10 h-10 rounded-full bg-secondary-container text-on-secondary-container flex items-center justify-center">
+                    <span className="material-symbols-outlined mso-fill text-[20px]">call</span>
+                  </a>
+                )}
+                {sim && sim.phase !== "done" && <span className="num text-headline-md text-primary font-bold">{Math.max(1, Math.ceil(sim.remainMin))} min</span>}
+                <span className="material-symbols-outlined text-on-surface-variant">{mobileOpen ? "expand_more" : "expand_less"}</span>
+              </div>
+            </button>
+            {mobileOpen && (
+              <div className="max-h-[55vh] overflow-y-auto px-4 pb-4 space-y-4 border-t border-white/10 pt-4">
+                <div className="flex gap-2 flex-wrap">
+                  <StatusBadge value={data.severity} />
+                  <StatusBadge value={data.status} />
+                </div>
+                {sim && d && (
+                  <div className="bg-surface-container-high rounded-lg p-3 border border-white/5 space-y-2">
+                    {steps.map((s, i) => {
+                      const reached = i <= currentIdx;
+                      const active = i === currentIdx && sim.phase !== "done";
+                      return (
+                        <div key={s.key} className="flex items-center gap-2">
+                          <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold shrink-0 ${reached ? "bg-secondary text-on-secondary" : "bg-surface-container-highest text-on-surface-variant"} ${active ? "animate-pulse ring-2 ring-secondary/40" : ""}`}>
+                            {reached && !active ? "✓" : i + 1}
+                          </span>
+                          <span className={`text-body-sm ${reached ? "text-on-surface font-bold" : "text-on-surface-variant"}`}>{s.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                <div>
+                  <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Patient</label>
+                  <p className="text-body-md font-bold">{data.patientName}{data.age > 0 ? `, ${data.age}` : ""}</p>
+                </div>
+                {hospitalCard}
+                {ambulanceCard}
+                {waButton}
+                <div className="bg-primary/5 border border-primary/20 rounded-lg p-3">
+                  <label className="panel-title mb-1"><span className="material-symbols-outlined">healing</span>While You Wait — First Aid</label>
+                  <ol className="space-y-1.5 list-none">
+                    {firstAid(data.emergencyCategory).map((step, i) => (
+                      <li key={i} className="text-body-sm text-on-surface-variant flex gap-2">
+                        <span className="num text-primary font-bold shrink-0">{i + 1}.</span>
+                        <span>{step}</span>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+                {data.recordsShared && data.medicalSummary && (
+                  <div className="bg-secondary/5 border border-secondary/20 rounded-lg p-3">
+                    <label className="text-label-md uppercase text-secondary block mb-1 font-bold">🩺 Records Shared With Hospital</label>
+                    <p className="text-body-sm text-on-surface-variant">{data.medicalSummary}</p>
+                  </div>
+                )}
+                <div>
+                  <label className="text-label-md uppercase text-on-surface-variant/60 block mb-1">Symptoms</label>
+                  <p className="text-body-sm text-on-surface-variant">{data.symptoms}</p>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </div>

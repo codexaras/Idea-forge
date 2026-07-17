@@ -18,7 +18,7 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
         <div className="px-6 mb-8">
           <h1 className="font-display text-headline-md font-bold tracking-tight flex items-baseline gap-1.5">
             <span className="text-on-surface">Jeevan</span><span className="text-primary -ml-1.5">Setu</span>
-            <span className="num text-[10px] font-semibold text-on-primary-container bg-primary-container rounded px-1.5 py-0.5 tracking-widest self-center">112</span>
+            <span className="inline-flex items-center justify-center w-[22px] h-[22px] rounded-[7px] bg-gradient-to-br from-primary to-primary-container text-white text-[14px] font-black leading-none self-center shadow-[0_0_14px_rgba(255,90,90,0.45)]">✚</span>
           </h1>
           <p className="text-on-surface-variant text-[10px] tracking-[0.22em] uppercase mt-1 font-semibold">
             Bridge of Life · Ops Centre
@@ -59,25 +59,18 @@ export default function Shell({ children, title }: { children: React.ReactNode; 
 
       <header className="fixed top-0 right-0 w-full lg:w-[calc(100%-16rem)] h-16 bg-surface/60 backdrop-blur-lg border-b border-white/10 flex items-center justify-between px-4 z-40">
         <div className="flex items-center gap-6">
-          <span className="lg:hidden font-display text-headline-md font-bold tracking-tight"><span className="text-on-surface">Jeevan</span><span className="text-primary">Setu</span></span>
+          <span className="lg:hidden font-display text-headline-md font-bold tracking-tight flex items-center gap-1.5"><span><span className="text-on-surface">Jeevan</span><span className="text-primary">Setu</span></span><span className="inline-flex items-center justify-center w-[20px] h-[20px] rounded-md bg-gradient-to-br from-primary to-primary-container text-white text-[12px] font-black leading-none shadow-[0_0_12px_rgba(255,90,90,0.45)]">✚</span></span>
           <span className="hidden lg:block text-label-md uppercase text-primary border-b-2 border-primary pb-1 font-bold">
             {title ?? "Active Alerts"}
           </span>
         </div>
-        <div className="flex items-center gap-3">
-          <Link
-            href="/hospital"
-            className={`px-4 py-1.5 font-bold rounded-full text-body-sm transition-all flex items-center gap-2 border ${pathname === "/hospital" ? "bg-secondary-container text-on-secondary-container border-transparent" : "border-secondary/40 text-secondary hover:bg-secondary/10"}`}
-          >
-            <span className="material-symbols-outlined text-[18px]">local_hospital</span>
-            Hospital Command
-          </Link>
+        <div className="flex items-center gap-2 sm:gap-3">
           <Link
             href="/"
             className="px-4 py-1.5 bg-primary-container text-on-primary-container font-bold rounded-full text-body-sm hover:brightness-110 transition-all flex items-center gap-2"
           >
             <span className="material-symbols-outlined text-[18px] mso-fill">call</span>
-            Emergency Call
+            <span className="hidden sm:inline">Emergency Call</span>
           </Link>
           <NotificationCenter />
           <Link href="/profile" aria-label="Medical profile" className="material-symbols-outlined text-on-surface-variant hover:text-primary">

@@ -42,15 +42,19 @@ equipment, and keeps both the patient and the hospital informed live — with ze
 Voice/Form ──▶ /voice-intake ──▶ POST /dispatch (FastAPI)
                                         │
               ┌─────────────────────────▼──────────────────────────┐
-              │  LangGraph state machine (conditional edges)       │
+              │  LangGraph multi-agent graph (fan-out / fan-in)    │
               │                                                    │
-              │  1. assessment_node      Gemini triage → severity, │
-              │     category, required resources, patients_count  │
-              │  2. hospital_matching    capability-first tiers    │
-              │  3. ambulance_matching   equipment-matched units,  │
-              │     multi-unit for mass casualty                   │
-              │  4. routing_node         TomTom→OSRM→haversine     │
-              │  5. dispatcher_node      final structured decision │
+              │        assessment (Gemini triage agent)            │
+              │              │  FAN-OUT: parallel                  │
+              │     ┌────────┴────────┐                            │
+              │  hospital agent   ambulance agent  ← run AT THE    │
+              │  (capability)     (equipment)        SAME TIME     │
+              │     └────────┬────────┘                            │
+              │            gate (fan-in on shared blackboard)      │
+              │              ▼                                     │
+              │        routing agent (both legs concurrently)      │
+              │              ▼                                     │
+              │        dispatcher + VERIFIER (plan audit)          │
               │  (any failure → graceful fallback, never dead-end) │
               └────────────────────────────────────────────────────┘
                                         │

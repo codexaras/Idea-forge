@@ -38,7 +38,7 @@ class AssessmentResult(BaseModel):
 
 
 CRITICAL_KEYWORDS = [
-    "unconscious", "not breathing", "no pulse", "cardiac arrest", "severe bleeding",
+    "silent sos", "unconscious", "not breathing", "no pulse", "cardiac arrest", "severe bleeding",
     "anaphyla", "choking", "seizure", "stroke", "unresponsive",
 ]
 HIGH_KEYWORDS = [
@@ -84,7 +84,10 @@ def rule_based_assessment(symptoms: str, age: int, existing_conditions: Optional
     if (age >= 65 or (0 < age <= 5) or existing_conditions) and severity != "CRITICAL":
         severity = order[min(order.index(severity) + 1, 3)]
 
-    if "chest" in text or "heart" in text or "cardiac" in text:
+    if "silent sos" in text:
+        category = "Unknown critical emergency (Silent SOS)"
+        resources = ["icu_bed", "general_bed", "oxygen"]
+    elif "chest" in text or "heart" in text or "cardiac" in text:
         category = "Possible cardiac emergency"
         resources = ["icu_bed", "cardiac", "defibrillator"]
     elif "stroke" in text or "slurred" in text:

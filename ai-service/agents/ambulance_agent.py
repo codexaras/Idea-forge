@@ -57,11 +57,22 @@ def select_ambulances(
     def dist(a: Dict[str, Any]) -> float:
         return haversine_km(patient_lat, patient_lon, a["latitude"], a["longitude"])
 
-    # Tier 1: fully equipped for this emergency -> Tier 2: partially -> Tier 3: any
-    fully = sorted([a for a in available if _has_all(a, needed)], key=dist)
-    partly = sorted([a for a in available if not _has_all(a, needed) and _has_some(a, needed)], key=dist)
-    rest = sorted([a for a in available if not _has_some(a, needed)], key=dist)
-    ranked = fully + partly + rest
+    # PROXIMITY-FIRST with equipment bonus: a fully-equipped unit is worth at
+    # most ~4 km of extra driving, a partial one ~2 km — a unit from a far
+    # suburb must NEVER beat a nearby unit just because it carries more kit.
+    def score(a: Dict[str, Any]) -> float:
+        if _has_all(a, needed):
+            penalty = 0.0
+        elif _has_some(a, needed):
+            penalty = 2.0
+        else:
+            penalty = 4.0
+        return dist(a) + penalty
+
+    # Hard sanity cap: if ANY unit is within 12 km, ignore everything farther.
+    near = [a for a in available if dist(a) <= 12.0]
+    pool = near if near else available
+    ranked = sorted(pool, key=score)
 
     count = max(1, min(int(patients_count or 1), 4, len(ranked)))
     selected = []

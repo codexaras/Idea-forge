@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { callDispatchService, DispatchResult } from "@/lib/ai-service";
-import { fetchNearbyHospitals, generateAmbulances, hospitalAmbulances, geocodeAddress, NearbyHospital } from "@/lib/nearby";
+import { fetchNearbyHospitals, generateAmbulances, hospitalAmbulances, geocodeAddress, isClinicGrade, NearbyHospital } from "@/lib/nearby";
 import { fetchRoadRoute } from "@/lib/route";
 
 export interface PipelineOutcome {
@@ -41,7 +41,9 @@ async function localAutoAssign(
   else if (/burn/.test(text)) { category = "Burn injury"; needed.push("burn"); }
 
   // Hospital: capable+open -> open -> nearest non-basic (capacity override) -> nearest
-  const nonBasic = hospitals.filter((h) => h.care_level !== "BASIC");
+  // Name-level guard: a clinic-named place is never a full hospital, whatever
+  // the data source claimed — same rule as the AI matching agent.
+  const nonBasic = hospitals.filter((h) => h.care_level !== "BASIC" && !isClinicGrade(h.name));
   const pool = nonBasic.length ? nonBasic : hospitals;
   const specNeeds = needed.filter((n) => ["cardiac", "stroke", "trauma", "burn", "pediatric"].includes(n));
   const capableOpen = pool.filter((h) => h.available && specNeeds.every((s) => h.specializations.includes(s)));
@@ -68,7 +70,12 @@ async function localAutoAssign(
   const ambPool = availAmb.length ? availAmb : ambulances;
   const dist = (a: SimAmbulance) => haversineKm(lat, lon, a.latitude, a.longitude);
   const hasAll = (a: SimAmbulance) => needEq.every((e) => a.equipment.map((x) => x.toLowerCase()).includes(e));
-  const ranked = [...ambPool].sort((a, b) => (hasAll(a) ? 0 : 1) - (hasAll(b) ? 0 : 1) || dist(a) - dist(b));
+  // PROXIMITY-FIRST: full equipment is worth at most ~4 km of extra driving —
+  // never send a far unit when a nearby one exists. Same rule as the AI agent.
+  const near = ambPool.filter((a) => dist(a) <= 12);
+  const pool2 = near.length ? near : ambPool;
+  const score = (a: SimAmbulance) => dist(a) + (hasAll(a) ? 0 : 4);
+  const ranked = [...pool2].sort((a, b) => score(a) - score(b));
   const units = ranked.slice(0, Math.min(patientsCount, ranked.length));
   const ambulance = units[0];
 

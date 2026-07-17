@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { MapContainer, TileLayer, Marker, Popup, Circle, Polyline, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { isClinicGrade } from "@/lib/nearby";
 
 function pin(glyph: string, variant: string, small = false) {
   return L.divIcon({
@@ -147,7 +148,7 @@ export default function LiveHospitalsMap({
           path: r.path,
           shown: 2,
           durationMin: r.durationMin,
-          suitable: h.available && h.care_level !== "BASIC",
+          suitable: h.available && h.care_level !== "BASIC" && !isClinicGrade(h.name),
         } as CandidateRoute;
       })
     ).then((cand) => {
@@ -251,7 +252,8 @@ export default function LiveHospitalsMap({
               <Popup>
                 <b>{h.name}</b> — {h.available ? "ACCEPTING" : "FULL"}<br />
                 <b>{careLabel(h.care_level)}</b><br />
-                Treats: {h.specializations.length ? h.specializations.join(" · ") : "general emergencies"} ({h.services_source === "live" ? "verified live data" : "estimated"})<br />
+                Treats: {h.specializations.length ? h.specializations.join(" · ") : "general emergency care only"}<br />
+                <i style={{ fontSize: 10 }}>{h.services_source === "live" ? "✓ from live map data" : h.care_level === "ADVANCED" ? "ER capability — facility class" : "no declared specialties"}</i><br />
                 {h.phone && (<>
                   ☎ <a href={`tel:${h.phone}`}><b>{h.phone}</b></a>{h.phone_source === "simulated" ? " (unverified)" : ""}<br />
                 </>)}

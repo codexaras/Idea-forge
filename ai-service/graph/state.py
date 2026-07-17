@@ -30,6 +30,7 @@ class DispatchState(TypedDict, total=False):
     route_to_hospital: Optional[Dict[str, Any]]
     routing_error: Optional[str]
 
+    verification: Optional[Dict[str, Any]]
     dispatch_decision: Optional[Dict[str, Any]]
     final_status: str
     failure_reason: Optional[str]

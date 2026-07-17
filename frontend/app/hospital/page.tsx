@@ -1,12 +1,39 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Shell from "@/components/ops/Shell";
 import StatusBadge from "@/components/dashboard/StatusBadge";
+import NotificationCenter from "@/components/ops/NotificationCenter";
 import { pushNotification } from "@/lib/notify";
 
 const SIM_SPEED = 6;
 const PICKUP_SIM_SECONDS = 60;
+
+/**
+ * ISOLATED ER ZONE — Hospital Command deliberately does NOT use the public
+ * Shell: no citizen sidebar, no Voice SOS / dispatch / profile links. Triage
+ * staff see only their own incoming queue, readiness and redirection tools.
+ */
+function ErShell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen bg-base">
+      <header className="fixed top-0 left-0 w-full h-16 bg-surface/60 backdrop-blur-lg border-b border-white/10 flex items-center justify-between px-4 z-40">
+        <span className="font-display text-headline-md font-bold tracking-tight flex items-center gap-1.5">
+          <span><span className="text-on-surface">Jeevan</span><span className="text-primary">Setu</span></span>
+          <span className="inline-flex items-center justify-center w-[20px] h-[20px] rounded-md bg-gradient-to-br from-primary to-primary-container text-white text-[12px] font-black leading-none shadow-[0_0_12px_rgba(255,90,90,0.45)]">✚</span>
+        </span>
+        <div className="flex items-center gap-3">
+          <span className="text-label-md uppercase tracking-widest text-secondary border border-secondary/30 bg-secondary/10 rounded-full px-3 py-1 font-bold flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[16px]">local_hospital</span>
+            <span className="hidden sm:inline">Hospital Command</span>
+            <span className="sm:hidden">ER</span>
+          </span>
+          <NotificationCenter />
+        </div>
+      </header>
+      <main className="pt-16 px-4 min-h-screen">{children}</main>
+    </div>
+  );
+}
 
 /* ---------------- types (existing SOS models only) ---------------- */
 interface HospitalAuth {
@@ -222,11 +249,11 @@ export default function HospitalDashboard() {
 
   /* ---------------- render ---------------- */
   if (!loaded)
-    return <Shell title="Hospital Command"><p className="text-on-surface-variant p-8 animate-pulse">Connecting to hospital command…</p></Shell>;
+    return <ErShell><p className="text-on-surface-variant p-8 animate-pulse">Connecting to hospital command…</p></ErShell>;
 
   if (!auth)
     return (
-      <Shell title="Hospital Command">
+      <ErShell>
         <div className="max-w-md mx-auto py-16">
           <div className="glass-panel rounded-2xl p-8 text-center">
             <span className="material-symbols-outlined text-primary" style={{ fontSize: 44 }}>local_hospital</span>
@@ -280,7 +307,7 @@ export default function HospitalDashboard() {
             )}
           </div>
         </div>
-      </Shell>
+      </ErShell>
     );
 
   const card = "glass-panel rounded-xl p-4";
@@ -295,7 +322,7 @@ export default function HospitalDashboard() {
   );
 
   return (
-    <Shell title="Hospital Command">
+    <ErShell>
       <div className="py-6 flex flex-col gap-5 max-w-7xl mx-auto">
         {/* Header: hospital identity */}
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -586,6 +613,6 @@ export default function HospitalDashboard() {
           </div>
         </section>
       </div>
-    </Shell>
+    </ErShell>
   );
 }
