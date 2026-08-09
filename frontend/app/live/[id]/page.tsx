@@ -333,6 +333,7 @@ export default function LiveOps({ params }: { params: { id: string } }) {
               hospital={{ lat: d.hospital.latitude, lon: d.hospital.longitude, label: d.hospital.name }}
               routeToPatient={d.routeToPatientGeometry?.coordinates ?? null}
               routeToHospital={d.routeToHospitalGeometry?.coordinates ?? null}
+              phase={sim.phase}
               otherHospitals={hospitals
                 .filter((h) => h.name !== d.hospital.name)
                 .map((h) => ({ lat: h.latitude, lon: h.longitude, label: h.name, detail: `${h.available ? "Available" : "Full"} · Beds ${h.general_beds_available} · ICU ${h.icu_beds_available}` }))}

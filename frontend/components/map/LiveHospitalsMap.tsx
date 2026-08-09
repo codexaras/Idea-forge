@@ -53,11 +53,27 @@ function careLabel(cl: NearbyHospital["care_level"]) {
   return cl === "ADVANCED" ? "Advanced care" : cl === "BASIC" ? "Basic clinic" : "General hospital";
 }
 
-function FlyTo({ coords }: { coords: [number, number] | null }) {
+/** Frames the race: before routes exist, zoom close on the incident; once the
+ *  candidate routes are in, fit incident + all hospital endpoints snugly. */
+function FitRace({ coords, routes }: { coords: [number, number] | null; routes: { path: [number, number][] }[] }) {
   const map = useMap();
+  const keyRef = useRef("");
   useEffect(() => {
-    if (coords) map.flyTo(coords, Math.max(map.getZoom(), 13), { duration: 0.8 });
-  }, [coords, map]);
+    if (!coords) return;
+    if (routes.length === 0) {
+      const key = `c:${coords[0].toFixed(3)},${coords[1].toFixed(3)}`;
+      if (keyRef.current !== key) {
+        keyRef.current = key;
+        map.flyTo(coords, 15, { duration: 0.8 });
+      }
+      return;
+    }
+    const ends = routes.map((r) => r.path[r.path.length - 1]).filter(Boolean);
+    const key = "r:" + ends.map((p) => `${p[0].toFixed(3)},${p[1].toFixed(3)}`).join(";");
+    if (keyRef.current === key) return;
+    keyRef.current = key;
+    map.fitBounds(L.latLngBounds([coords, ...ends]).pad(0.22), { maxZoom: 15, animate: true });
+  }, [coords, routes, map]);
   return null;
 }
 
@@ -204,7 +220,7 @@ export default function LiveHospitalsMap({
       <div className="col-span-12 lg:col-span-8 rounded-xl overflow-hidden hairline">
         <MapContainer center={center} zoom={coords ? 13 : 5} style={{ height: 400, width: "100%" }} scrollWheelZoom zoomControl={false}>
           <TileLayer attribution="&copy; OpenStreetMap &copy; CARTO" url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png" />
-          <FlyTo coords={coords ? [coords.lat, coords.lon] : null} />
+          <FitRace coords={coords ? [coords.lat, coords.lon] : null} routes={routes} />
           <ClickPicker onPick={onPick} />
 
           {/* candidate + winning routes */}

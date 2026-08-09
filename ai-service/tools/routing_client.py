@@ -40,13 +40,20 @@ async def _tomtom_route(lat1: float, lon1: float, lat2: float, lon2: float) -> O
         f"https://api.tomtom.com/routing/1/calculateRoute/"
         f"{lat1},{lon1}:{lat2},{lon2}/json"
     )
-    params = {"key": settings.tomtom_api_key, "traffic": "true", "travelMode": "car"}
+    params = {
+        "key": settings.tomtom_api_key,
+        "traffic": "true",
+        "travelMode": "car",
+        "routeType": "fastest",
+        "maxAlternatives": "2",
+    }
     try:
         async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
             resp = await client.get(url, params=params)
             resp.raise_for_status()
             data = resp.json()
-            route = data["routes"][0]
+            # guaranteed least-ETA: pick the fastest among returned alternatives
+            route = min(data["routes"], key=lambda r: r["summary"]["travelTimeInSeconds"])
             summary = route["summary"]
             coords = [
                 [p["longitude"], p["latitude"]]
@@ -74,7 +81,7 @@ async def get_route(lat1: float, lon1: float, lat2: float, lon2: float) -> Optio
         f"{settings.osrm_base_url}/route/v1/driving/"
         f"{lon1},{lat1};{lon2},{lat2}"
     )
-    params = {"overview": "full", "geometries": "geojson"}
+    params = {"overview": "full", "geometries": "geojson", "alternatives": "true"}
     for attempt in range(2):
         try:
             async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
@@ -83,7 +90,8 @@ async def get_route(lat1: float, lon1: float, lat2: float, lon2: float) -> Optio
                 data = resp.json()
                 if data.get("code") != "Ok" or not data.get("routes"):
                     return None
-                route = data["routes"][0]
+                # guaranteed least-ETA: fastest among returned alternatives
+                route = min(data["routes"], key=lambda r: r["duration"])
                 return {
                     "distance_km": round(route["distance"] / 1000.0, 2),
                     "duration_min": round(

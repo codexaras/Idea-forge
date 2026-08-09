@@ -29,11 +29,15 @@ export async function fetchRoadRoute(fromLat: number, fromLon: number, toLat: nu
   const key = process.env.TOMTOM_API_KEY;
   if (key) {
     try {
-      const url = `https://api.tomtom.com/routing/1/calculateRoute/${fromLat},${fromLon}:${toLat},${toLon}/json?key=${key}&traffic=true&travelMode=car`;
+      // FASTEST route guaranteed: ask for alternatives and pick the least ETA
+      const url = `https://api.tomtom.com/routing/1/calculateRoute/${fromLat},${fromLon}:${toLat},${toLon}/json?key=${key}&traffic=true&travelMode=car&routeType=fastest&maxAlternatives=2`;
       const res = await fetch(url, { signal: AbortSignal.timeout(8000), cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
-        const route = data.routes?.[0];
+        const routes = (data.routes ?? []) as { summary: { travelTimeInSeconds: number; lengthInMeters: number }; legs: { points: { latitude: number; longitude: number }[] }[] }[];
+        const route = routes.length
+          ? routes.reduce((a, b) => (a.summary.travelTimeInSeconds <= b.summary.travelTimeInSeconds ? a : b))
+          : undefined;
         if (route) {
           const coords: [number, number][] = route.legs.flatMap(
             (leg: { points: { latitude: number; longitude: number }[] }) =>
@@ -51,11 +55,14 @@ export async function fetchRoadRoute(fromLat: number, fromLon: number, toLat: nu
   }
   // 2) OSRM road route
   try {
-    const url = `https://router.project-osrm.org/route/v1/driving/${fromLon},${fromLat};${toLon},${toLat}?overview=full&geometries=geojson`;
+    const url = `https://router.project-osrm.org/route/v1/driving/${fromLon},${fromLat};${toLon},${toLat}?overview=full&geometries=geojson&alternatives=true`;
     const res = await fetch(url, { signal: AbortSignal.timeout(8000), cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
-      const route = data.routes?.[0];
+      const routes = (data.routes ?? []) as { duration: number; distance: number; geometry: { type: "LineString"; coordinates: [number, number][] } }[];
+      const route = routes.length
+        ? routes.reduce((a, b) => (a.duration <= b.duration ? a : b))
+        : undefined;
       if (data.code === "Ok" && route) {
         return {
           distance_km: Math.round((route.distance / 1000) * 10) / 10,
